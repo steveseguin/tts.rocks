@@ -2320,16 +2320,16 @@ TTS.openAITTS = function(text) {
             .then(async res => {
                 const newBlob = new Blob([res], { type: `audio/${TTS.openAISettings.responseFormat}` });
                 
-                // Send to NeuroSync in parallel
+                // NeuroSync replaces local playback, so there is no audio ended event.
                 if (TTS.neuroSyncEnabled) {
-                  TTS.sendToNeuroSync(newBlob).then(result => {
-                    if (result && result.blendshapes) {
-                      //console.log(`Received ${result.blendshapes.length} blendshape frames`);
+                    try {
+                        await TTS.sendToNeuroSync(newBlob);
+                    } catch (error) {
+                        console.error("NeuroSync error:", error);
+                    } finally {
+                        TTS.finishedAudio();
                     }
-                  }).catch(err => {
-                    console.error("NeuroSync error:", err);
-                  });
-                  return;
+                    return;
                 }
                 
                 const blobUrl = window.URL.createObjectURL(newBlob);
@@ -2346,7 +2346,7 @@ TTS.openAITTS = function(text) {
                     if (TTS.audioContext.state === 'suspended') {
                         await TTS.audioContext.resume();
                     }
-                    TTS.audio.play();
+                    await TTS.audio.play();
                 } catch (e) {
                     TTS.finishedAudio();
                     console.error("REMEMBER TO CLICK THE PAGE FIRST - audio won't play until you do");
