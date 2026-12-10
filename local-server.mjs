@@ -11,7 +11,7 @@ const publicFiles = new Set([
     'tts.js', 'main-enhanced-v2.js', 'automation.js', 'audio-mix.js', 'audio-utils.js', 'studio-library.js',
     'chatterbox-worker.js', 'dialogue.js', 'document-import.js', 'document-studio.js',
     'model-assets.js', 'model-cache-manager.js', 'neural-client.js', 'neural-worker.js',
-    'reference-audio.js', 'stream-player.js', 'text-assistant.js', 'text-worker.js',
+    'reference-audio.js', 'realtime-wav.mjs', 'realtime-socket.mjs', 'stream-player.js', 'text-assistant.js', 'text-worker.js',
     'waveform-player.js', 'logo.png', 'logo_dark.png', 'automation.md', 'llms.txt',
     'tts-rocks.mjs', 'local-server.mjs', 'robots.txt', 'sitemap.xml'
 ]);
