@@ -3,6 +3,7 @@
 // with its event stream already subscribed, and must not run another response.
 const RATE = 24000;
 const MAX_BYTES = RATE * 2 * 600;
+const DEFAULT_IDLE_MS = 30000;
 
 function wave(chunks, bytes) {
     const header = new DataView(new ArrayBuffer(44));
@@ -33,26 +34,41 @@ function decode(delta, remaining) {
 }
 
 // port.send(event) sends synchronously, port.events is an async iterable of
-// parsed server events, and port.close() stops delivery. This call owns the port.
-export async function renderRealtimeWav(port, { text, direction = "", voice, speed = 1, signal } = {}) {
+// parsed server events, and port.close() stops delivery and releases outstanding reads. This call owns the port.
+export async function renderRealtimeWav(port, { text, direction = "", voice, speed = 1, signal, idleTimeoutMs = DEFAULT_IDLE_MS } = {}) {
     let iterator;
     let responseId;
     let sent = false;
+    let progressAt;
+    const idleError = new Error("Realtime speech stopped making progress");
+    let timedOut = false;
+    function timeout() {
+        timedOut = true;
+        return idleError;
+    }
+    function progress() { progressAt = performance.now(); }
     async function receive() {
         signal?.throwIfAborted();
-        let onAbort;
+        const remaining = idleTimeoutMs - (performance.now() - progressAt);
+        if (remaining <= 0) throw timeout();
+        let onAbort, timer;
         try {
-            const next = signal
-                ? await Promise.race([new Promise((_, reject) => {
-                    onAbort = () => reject(signal.reason);
-                    signal.addEventListener("abort", onAbort, { once: true });
-                }), iterator.next()])
-                : await iterator.next();
+            const pending = [new Promise((_, reject) => {
+                timer = setTimeout(() => reject(timeout()), Math.ceil(remaining));
+            })];
+            if (signal) pending.push(new Promise((_, reject) => {
+                onAbort = () => reject(signal.reason);
+                signal.addEventListener("abort", onAbort, { once: true });
+            }));
+            pending.push(iterator.next());
+            const next = await Promise.race(pending);
             signal?.throwIfAborted();
+            if (performance.now() - progressAt >= idleTimeoutMs) throw timeout();
             if (next.done) throw new Error("Realtime session ended before speech completed");
             if (next.value.type === "error") throw new Error("Realtime API rejected speech generation");
             return next.value;
         } finally {
+            clearTimeout(timer);
             if (onAbort) signal.removeEventListener("abort", onAbort);
         }
     }
@@ -62,11 +78,14 @@ export async function renderRealtimeWav(port, { text, direction = "", voice, spe
         if (typeof voice !== "string" || !voice) throw new TypeError("Missing Realtime voice");
         if (!Number.isFinite(speed) || speed < 0.25 || speed > 1.5) throw new RangeError("Invalid Realtime speed");
         if (typeof direction !== "string") throw new TypeError("Invalid speech direction");
+        if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < 1 || idleTimeoutMs > 2147483647)
+            throw new RangeError("Invalid Realtime idle timeout");
         iterator = port.events[Symbol.asyncIterator]();
         // Speed is a session setting, not a response.create audio field.
         port.send({ type: "session.update", session: { type: "realtime",
             audio: { output: { speed } },
         } });
+        progress();
         for (;;) {
             if ((await receive()).type === "session.updated") break;
         }
@@ -82,6 +101,7 @@ export async function renderRealtimeWav(port, { text, direction = "", voice, spe
             },
         });
         sent = true;
+        progress();
         const chunks = [];
         let bytes = 0;
         let itemId;
@@ -92,6 +112,7 @@ export async function renderRealtimeWav(port, { text, direction = "", voice, spe
                 if (responseId || typeof event.response?.id !== "string" || !event.response.id)
                     throw new Error("Unexpected Realtime response in dedicated session");
                 responseId = event.response.id;
+                progress();
             } else if (event.type === "response.output_audio.delta" && responseId && event.response_id === responseId) {
                 if (typeof event.item_id !== "string" || !event.item_id || !Number.isInteger(event.content_index))
                     throw new Error("Malformed Realtime audio event");
@@ -104,6 +125,7 @@ export async function renderRealtimeWav(port, { text, direction = "", voice, spe
                 const chunk = decode(event.delta, MAX_BYTES - bytes);
                 chunks.push(chunk);
                 bytes += chunk.length;
+                progress();
             } else if (event.type === "response.done" && responseId && event.response?.id === responseId) {
                 if (event.response.status !== "completed")
                     throw new Error("Realtime speech did not complete");
@@ -112,7 +134,7 @@ export async function renderRealtimeWav(port, { text, direction = "", voice, spe
             }
         }
     } finally {
-        if (sent && signal?.aborted) {
+        if (sent && (signal?.aborted || timedOut)) {
             try { port.send({ type: "response.cancel", ...(responseId ? { response_id: responseId } : {}) }); } catch {}
         }
         try { port.close(); } catch {}

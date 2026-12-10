@@ -94,3 +94,52 @@ test("invalid speed never sends events", async () => {
     assert.deepEqual(p.sent, []);
     assert.equal(p.closed, 1);
 });
+
+const stalled = () => new Promise(() => {});
+
+test("silent configuration stalls time out and close without starting a response", { timeout: 1000 }, async () => {
+    const p = fake([stalled]);
+    await assert.rejects(renderRealtimeWav(p, { ...options, idleTimeoutMs: 20 }), /stopped making progress/);
+    assert.deepEqual(p.sent.map(e => e.type), ["session.update"]);
+    assert.equal(p.closed, 1);
+});
+
+test("stalled audio cancels the exact response, discards partial bytes, and permits a fresh render", { timeout: 1000 }, async () => {
+    const p = fake([updated, created, delta([1, 2]), stalled]);
+    await assert.rejects(renderRealtimeWav(p, { ...options, idleTimeoutMs: 20 }), /stopped making progress/);
+    assert.deepEqual(p.sent.at(-1), { type: "response.cancel", response_id: "one" });
+    assert.equal(p.closed, 1);
+    const next = fake([updated, created, delta([3, 4]), done()]);
+    const { blob } = await renderRealtimeWav(next, options);
+    assert.deepEqual([...new Uint8Array(await blob.arrayBuffer()).subarray(44)], [3, 4]);
+});
+
+test("unrelated events do not extend the speech progress deadline", { timeout: 1000 }, async t => {
+    // A fake monotonic clock makes this independent of host load and timer firing.
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    const p = fake([updated, created,
+        () => { now = 10; return delta([1, 2], "unrelated"); },
+        () => { now = 21; return { type: "rate_limits.updated" }; },
+        () => { assert.fail("collector requested another event after the progress deadline"); },
+    ]);
+    await assert.rejects(renderRealtimeWav(p, { ...options, idleTimeoutMs: 20 }), /stopped making progress/);
+    assert.deepEqual(p.sent.at(-1), { type: "response.cancel", response_id: "one" });
+    assert.equal(p.closed, 1);
+});
+
+test("matching speech progress extends the deadline", async t => {
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    const p = fake([
+        () => { now = 15; return updated; },
+        () => { now = 30; return created; },
+        () => { now = 48; return delta([1, 2]); },
+        () => { now = 67; return delta([3, 4]); },
+        () => { now = 86; return done(); },
+    ]);
+    const { blob } = await renderRealtimeWav(p, { ...options, idleTimeoutMs: 20 });
+    assert.deepEqual([...new Uint8Array(await blob.arrayBuffer()).subarray(44)], [1, 2, 3, 4]);
+    assert.deepEqual(p.sent.map(e => e.type), ["session.update", "response.create"]);
+    assert.equal(p.closed, 1);
+});
