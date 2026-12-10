@@ -10,6 +10,12 @@ import { installAutomation } from './automation.js';
 import { DocumentStudio } from './document-studio.js';
 import { TextAssistant } from './text-assistant.js';
 import { StudioLibrary } from './studio-library.js';
+import { renderRealtimeWav } from './realtime-wav.mjs';
+
+const LEGACY_OPENAI_SPEECH = new Set(['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts',
+    'gpt-4o-mini-tts-2025-03-20', 'gpt-4o-mini-tts-2025-12-15']);
+const REALTIME_OPENAI_VOICES = new Set(['alloy', 'ash', 'ballad', 'cedar', 'coral',
+    'echo', 'marin', 'sage', 'shimmer', 'verse']);
 
 class TTSApp {
     constructor() {
@@ -1332,6 +1338,26 @@ class TTSApp {
     }
 
     async generateWithAPI(engine, text) {
+        // A trusted embedding may supply a fresh port from its own broker.
+        // Never send the Studio API key to that broker or retry Speech on failure.
+        if (engine === 'openai' && typeof this.openAIRealtimePort === 'function' &&
+            LEGACY_OPENAI_SPEECH.has(document.getElementById('openaiModel').value)) {
+            if (text.length > 4096) throw new Error('Shorten the text to 4096 characters or fewer.');
+            const voice = this.voiceSelect.value;
+            if (!REALTIME_OPENAI_VOICES.has(voice))
+                throw new Error('That voice is unavailable in OpenAI Realtime. Choose another voice, such as Coral.');
+            const speed = Number(this.speedSlider.value);
+            if (!Number.isFinite(speed) || speed < 0.25 || speed > 1.5)
+                throw new Error('Choose a speed between 0.25× and 1.5× for OpenAI Realtime.');
+            const directionInput = document.getElementById('speechInstructions');
+            const direction = directionInput.disabled ? '' : directionInput.value.trim();
+            const signal = this.requestController.signal;
+            signal.throwIfAborted();
+            const port = await this.openAIRealtimePort({ model: 'gpt-realtime-2.1-mini', signal });
+            return (await renderRealtimeWav(port, {
+                text, voice, speed, direction, signal,
+            })).blob;
+        }
         const key = this.apiKeyInput.value.trim();
         if (!key) throw new Error(`API key required for ${engine}`);
         const voice = this.voiceSelect.value;
