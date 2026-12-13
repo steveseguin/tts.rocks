@@ -4,6 +4,15 @@
 // Create global TTS namespace
 window.TTS = {};
 
+// Only the opt-in local server marks Studio and the caption bridge.
+if (document.documentElement?.hasAttribute('data-local-openai')) {
+    TTS.localOpenAI = async options => {
+        const { localRealtimeSpeech } = await import('./realtime-socket.mjs');
+        return localRealtimeSpeech(options);
+    };
+    TTS.openAIRealtimePort = TTS.localOpenAI;
+}
+
 // Determine asset base (directory containing this script) so relative resources resolve
 (function(){
   try {

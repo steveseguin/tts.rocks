@@ -20,6 +20,7 @@ class TTSApp {
         this.voiceLists = {};
         this.accountVoices = {};
         this.sessionKeys = {};
+        this.realtimeProvider = window.TTS?.localOpenAI;
         this.audioPlaybackSupported = typeof (window.AudioContext || window.webkitAudioContext) === 'function';
         this.pocket = null;
         this.currentEngine = 'kokoro'; // Start with kokoro by default
@@ -807,7 +808,12 @@ class TTSApp {
         this.updateSpeedLabel();
         const notice = document.getElementById('engineDescription');
         if (route === 'unavailable') notice.textContent = 'In Voice, choose GPT Realtime 2.1 mini. For local speech, choose Kokoro or Kitten 0.8.';
-        else if (route === 'realtime') notice.textContent = (this.realtimeProvider ? 'OpenAI Realtime uses the host session.' : 'Enter a Realtime client secret under Voice.') + ' Maximum speed is 1.5x. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad.';
+        else if (route === 'realtime') {
+            const message = this.realtimeProvider === window.TTS.localOpenAI && this.realtimeProvider
+                ? 'This computer renews OpenAI Realtime sessions. Usage charges apply.'
+                : this.realtimeProvider ? 'OpenAI Realtime uses the host session.' : 'Enter a Realtime client secret under Voice.';
+            notice.textContent = message + ' Maximum speed is 1.5x. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad.';
+        }
         else notice.textContent = 'OpenAI retires these speech models on January 6, 2027. Select GPT Realtime 2.1 mini under Voice to switch.';
     }
 

@@ -1806,7 +1806,8 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         }
 
         function apply(obj){
-            const realtime = obj.ttsprovider === 'openai' && window.TTS.openAISpeechRoute(null, obj.openaimodel || 'tts-1', window.ttsApp?.openAIRealtimePort) !== 'http';
+            const provider = window.ttsApp?.openAIRealtimePort || window.TTS.localOpenAI;
+            const realtime = obj.ttsprovider === 'openai' && window.TTS.openAISpeechRoute(null, obj.openaimodel || 'tts-1', provider) !== 'http';
             if (realtime || obj.openaikey?.trim().startsWith('ek_')) delete obj.openaikey;
             const qs = toQS(obj);
             const room = roomEl.value || '';
@@ -1858,7 +1859,9 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                     window.ttsApp.showStatus(window.TTS.openAIMigrationMessage, 'info');
                     return;
                 }
-                if (route === 'realtime') window.ttsApp.showStatus('Open Realtime speaker and enter a client secret there. External overlays need their own session provider.', 'info');
+                if (route === 'realtime') window.ttsApp.showStatus(window.TTS.localOpenAI
+                    ? 'Open Realtime speaker and click Start TTS. OpenAI usage charges apply.'
+                    : 'Open Realtime speaker and enter a client secret there. External overlays need their own session provider.', 'info');
             }
             apply(params);
         };

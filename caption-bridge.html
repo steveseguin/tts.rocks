@@ -40,7 +40,7 @@
       </label>
     </div>
 
-    <div class="card muted">
+    <div class="card muted" id="bridgeTips">
       Tips: pass <code>&tts=en-US</code> to auto-start; use <code>&ttsprovider=kokoro|piper|google|elevenlabs|openai|system</code> and provider params (e.g., <code>&elevenlabskey=...&voice11=...</code>).
     </div>
   </div>
@@ -87,8 +87,19 @@
         window.TTS = window.TTS || {};
       }
 
-      if (TTS.TTSProvider === 'openai' &&
-          TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort) === 'unavailable') {
+      const openAIRoute = TTS.TTSProvider === 'openai' &&
+        TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort);
+      const localSession = openAIRoute === 'realtime' && !!TTS.localOpenAI;
+      if (localSession) {
+        document.getElementById('bridgeTips').textContent = 'Start TTS to read new messages in this room with OpenAI Realtime. Usage charges apply.';
+        TTS.openAIRealtimePort = async options => {
+          try { return await TTS.localOpenAI(options); }
+          catch (error) {
+            if (!options.signal.aborted) statusEl.textContent = error.message;
+            throw error;
+          }
+        };
+      } else if (openAIRoute === 'unavailable') {
         document.getElementById('realtimeSetup').hidden = false;
         TTS.openAIRealtimePort = async options => {
           const { connectRealtimeSpeech } = await import('./realtime-socket.mjs');
@@ -104,12 +115,20 @@
       // If no explicit speech language set, adopt the incoming ln (language) when messages arrive
       let allowLnUpdates = !langFromParam;
 
-      // Default TTS state: on if any tts param is present, otherwise off until user toggles
-      window.TTS.speech = !!ttsExplicit;
+      // A link alone must not start billing the local OpenAI account.
+      window.TTS.speech = ttsExplicit && !localSession;
+      if (localSession) {
+        // The library applies URL settings again at DOMContentLoaded.
+        document.addEventListener('DOMContentLoaded', () => {
+          window.TTS.speech = false;
+          syncButton();
+        });
+      }
       syncButton();
 
       toggleBtn.onclick = function() {
         window.TTS.speech = !window.TTS.speech;
+        if (localSession && !window.TTS.speech) TTS.clearQueue();
         syncButton();
       };
 

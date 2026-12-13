@@ -181,7 +181,17 @@ The `tts.js` library and the studio UI are separate entry points. Embed the comp
 
 ### OpenAI Realtime
 
-Choose **OpenAI**, then **Voice > Speech model > GPT Realtime 2.1 mini**. Paste a [short-lived client secret](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create/) into **Realtime client secret**. Only the current tab uses it. Keep it private and replace it when it expires.
+**On your computer**, set `OPENAI_API_KEY` in your terminal environment and start your [local copy](#run-your-own-copy) with this command.
+
+```sh
+node local-server.mjs --openai
+```
+
+Open [local Studio](http://127.0.0.1:8844/) and choose **OpenAI**. The local server keeps your API key and gets a fresh session when you generate speech. OpenAI usage charges apply. Stop the server with Ctrl+C.
+
+For Caption.Ninja, choose **Use current TTS settings > Open Realtime speaker**. Check the room and click **Start TTS** to read new messages. **Stop TTS** stops playback and clears the queue.
+
+**On the public site**, choose **OpenAI**, then **Voice > Speech model > GPT Realtime 2.1 mini**. Paste a [short-lived client secret](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create/) into **Realtime client secret**. Only the current tab uses it. Keep it private and replace it when it expires.
 
 To get a 10-minute secret on a trusted computer with Node.js 18 or later and `OPENAI_API_KEY` set in the environment, run this command locally. Copy only the `ek_` value.
 

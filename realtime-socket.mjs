@@ -147,3 +147,15 @@ export function createRealtimeSpeechProvider(requestSession) {
         return connectRealtimeSpeech(session.value, { model, signal });
     };
 }
+
+export const localRealtimeSpeech = createRealtimeSpeechProvider(async ({ signal }) => {
+    const response = await fetch('/speech-session', {
+        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
+        headers: { 'X-TTS-Rocks': 'realtime' }, signal
+    });
+    if (response.status === 401 || response.status === 403)
+        throw new Error('Check OPENAI_API_KEY and Realtime access, then restart the local server.');
+    if (response.status === 429) throw new Error('OpenAI usage limit reached. Check your quota or try again later.');
+    if (!response.ok) throw new Error('Could not start OpenAI Realtime. Check the local server and try again.');
+    return response.json();
+});

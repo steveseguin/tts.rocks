@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { access, realpath, stat } from 'node:fs/promises';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicFiles = new Set([
@@ -20,8 +21,46 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
     '.css': 'text/css', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
     '.png': 'image/png', '.svg': 'image/svg+xml', '.wav': 'audio/wav', '.xml': 'application/xml' };
 
-export async function startLocalServer(port = 8844) {
+async function issueSpeechSession(req, res, key) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+    if (req.headers.origin !== 'http://' + req.headers.host || req.headers['x-tts-rocks'] !== 'realtime') {
+        res.writeHead(403).end(); return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    res.once('close', () => controller.abort());
+    try {
+        const response = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
+            method: 'POST', signal: controller.signal, redirect: 'error',
+            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                expires_after: { anchor: 'created_at', seconds: 60 },
+                session: { type: 'realtime', model: 'gpt-realtime-2.1-mini' }
+            })
+        });
+        if (!response.ok) {
+            await response.body?.cancel();
+            res.writeHead([401, 403, 429].includes(response.status) ? response.status : 502).end();
+            return;
+        }
+        const { value, expires_at } = await response.json();
+        if (typeof value !== 'string' || !value.startsWith('ek_') ||
+            !Number.isFinite(expires_at) || expires_at <= Date.now() / 1000) {
+            res.writeHead(502).end(); return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ value, expires_at }));
+    } catch {
+        if (!res.destroyed) res.writeHead(controller.signal.aborted ? 504 : 502).end();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+export async function startLocalServer(port = 8844, { openai = false } = {}) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port must be 1 to 65535.');
+    const key = openai && process.env.OPENAI_API_KEY?.trim();
+    if (openai && (!key || key.startsWith('ek_'))) throw new Error('Set OPENAI_API_KEY to your OpenAI API key before starting with --openai.');
     try { await access(resolve(root, 'index.html')); await access(resolve(root, 'thirdparty/neural/runtime.js')); }
     catch (_) { throw new Error('Local mode needs the complete repository. Clone or extract the source ZIP, then run the helper from that copy.'); }
     const base = await realpath(root);
@@ -29,6 +68,7 @@ export async function startLocalServer(port = 8844) {
         if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`) {
             res.writeHead(403).end(); return;
         }
+        if (openai && req.url === '/speech-session') return issueSpeechSession(req, res, key);
         if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
         try {
             const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).slice(1) || 'index.html';
@@ -42,6 +82,13 @@ export async function startLocalServer(port = 8844) {
             if (isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith('..' + sep)) { res.writeHead(404).end(); return; }
             const info = await stat(file);
             if (!info.isFile()) { res.writeHead(404).end(); return; }
+            if (openai && (path === 'index.html' || path === 'caption-bridge.html')) {
+                const html = (await readFile(file, 'utf8')).replace('<html ', '<html data-local-openai ');
+                res.writeHead(200, { 'Content-Type': types['.html'], 'Content-Length': Buffer.byteLength(html),
+                    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "frame-ancestors 'self'" });
+                res.end(req.method === 'HEAD' ? undefined : html);
+                return;
+            }
             res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream',
                 'Content-Length': info.size, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
             if (req.method === 'HEAD') { res.end(); return; }
@@ -66,10 +113,10 @@ export async function startLocalServer(port = 8844) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
-        const args = process.argv.slice(2);
-        if (args.length && (args.length !== 2 || args[0] !== '--port')) throw new Error('Usage: node local-server.mjs [--port 8844]');
-        const server = await startLocalServer(args.length ? Number(args[1]) : 8844);
+        const { values } = parseArgs({ options: { port: { type: 'string', default: '8844' }, openai: { type: 'boolean' } } });
+        const server = await startLocalServer(Number(values.port), { openai: values.openai });
         console.log(`TTS.Rocks: ${server.url} (Ctrl+C to stop)`);
+        if (values.openai) console.log('Local OpenAI Realtime sessions enabled. OpenAI usage charges apply.');
         for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await server.close(); process.exit(0); });
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
