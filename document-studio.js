@@ -1,3 +1,4 @@
+import { narrationEngines, supportsDialogue } from './speech-models.js';
 import { checkedText, readDocument } from './document-import.js';
 import { parseDialogue } from './dialogue.js';
 import { chatterboxReference } from './reference-audio.js';
@@ -158,8 +159,8 @@ export class DocumentStudio {
         const text = checkedText(app.textInput.value);
         const options = { ...app.neuralOptions('', false), includeCues: true };
         const mode = el('scriptMode').value;
-        if (!['kokoro', 'kitten-v08', 'supertonic', 'chatterbox'].includes(options.engine)) throw new Error('Choose Kokoro, Kitten 0.8, Supertonic or Chatterbox for document narration.');
-        if (mode !== 'narration' && options.engine === 'chatterbox') throw new Error('Choose Single voice for Chatterbox, or Kokoro, Kitten 0.8 or Supertonic for two narrators.');
+        if (!narrationEngines.includes(options.engine)) throw new Error('Choose a local narration engine such as Kokoro or Kitten 2 Mini for documents.');
+        if (mode !== 'narration' && !supportsDialogue(options.engine)) throw new Error('Choose Single voice for this engine or switch to Kitten 2 Mini or Kokoro for two narrators.');
         if (mode !== 'narration' && app.backgroundMusic) throw new Error('Clear the music bed for document generation. You can add music to the downloaded episode in your video or audio editor.');
         const secondVoice = el('secondVoice').value;
         const pauseMs = mode === 'narration' ? options.pauseMs : Number(el('turnPause').value);

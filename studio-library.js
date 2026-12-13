@@ -1,8 +1,20 @@
+import { narrationEngines } from './speech-models.js';
 const el = id => document.getElementById(id);
 const MAX_AUDIO = 128 * 1024 * 1024;
 const extras = engine => engine === 'openai' ? ['openaiModel', 'speechInstructions'] : engine === 'elevenlabs' ? ['elevenlabsModel'] : [];
 const samples = {
-    kokoro: [['af_aoede', 'Aoede', 'kokoro-af_aoede'], ['af_heart', 'Heart', 'kokoro-af_heart'], ['am_michael', 'Michael', 'kokoro-am_michael']],
+    kokoro: [['af_aoede', 'Aoede', 'kokoro-af_aoede'], ['af_heart', 'Heart', 'kokoro-af_heart'], ['am_michael', 'Michael', 'kokoro-am_michael'], ['ef_dora', 'Dora', 'kokoro-ef_dora']],
+    kittenmini: [['en-eleanor', 'Eleanor', 'kittenmini-en-eleanor'], ['en-otis', 'Otis', 'kittenmini-en-otis'], ['es-lucia', 'Lucia', 'kittenmini-es-lucia']],
+    kittenpico: [['en-eleanor', 'Eleanor', 'kittenpico-en-eleanor'], ['es-sofia', 'Sofia', 'kittenpico-es-sofia']],
+    phonon: [['zoey', 'Zoey', 'phonon-zoey'], ['captain-silas-blackwater', 'Captain Silas', 'phonon-captain-silas-blackwater']],
+    mesm: [['heart', 'Heart', 'mesm-heart']],
+    kale: [['kenzie', 'Kenzie', 'kale-kenzie']],
+    kaletiny: [['amy', 'Amy', 'kaletiny-amy']],
+    nanoedge: [['af_heart', 'Heart', 'nanoedge-af_heart']],
+    paradee: [['en-heart', 'Heart', 'paradee-en-heart']],
+    sano: [['en-heartnano', 'Heart Nano', 'sano-en-heartnano']],
+    melo: [['ja', 'Japanese', 'melo-ja']],
+    'piper-multi': [['es_ES-davefx-medium', 'DaveFX', 'piper-multi-es_ES-davefx-medium']],
     'kitten-v08': [['Bella', 'Bella', 'kitten-bella'], ['Jasper', 'Jasper', 'kitten-jasper'], ['Luna', 'Luna', 'kitten-luna']]
 };
 const safeName = name => name.trim().replace(/\.(wav|mp3|zip|vtt|txt)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80).replace(/^(con|prn|aux|nul|com\d|lpt\d)$/i, '$1_') || 'narration';
@@ -132,7 +144,7 @@ export class StudioLibrary {
         if (kind === 'document') {
             // Keep the file picker in the click handler's user gesture.
             let ready;
-            if (!['kokoro', 'kitten-v08', 'supertonic', 'chatterbox'].includes(app.currentEngine)) {
+            if (!narrationEngines.includes(app.currentEngine)) {
                 app.engineSelect.value = 'kitten-v08'; ready = app.onEngineChange();
             }
             el('uploadDocument').click();
@@ -155,7 +167,9 @@ export class StudioLibrary {
     }
     refreshSamples() {
         this.stopPreview();
-        const app = this.app, choices = samples[app.currentEngine] || [];
+        const app = this.app;
+        const available = new Set(Array.from(app.voiceSelect.options, option => option.value));
+        const choices = (samples[app.currentEngine] || []).filter(([id]) => available.has(id));
         el('voiceSamplesSection').hidden = !choices.length;
         el('voiceSamples').replaceChildren();
         for (const [voice, label, file] of choices) {

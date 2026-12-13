@@ -25,7 +25,7 @@ For PDF, TXT, Markdown, DOCX or ODT, choose "Upload file" (#uploadDocument) or s
 - [Website](https://tts.rocks/): open "Use with an AI assistant" to copy Markdown instructions or the selected voice settings.
 - [CLI helper](https://tts.rocks/tts-rocks.mjs): Node.js and Playwright helper that uses the website and saves WAV, VTT and JSON files.
 
-Local models download into the browser cache. No native TTS engine or Python installation is required. This is not a server-side HTTP synthesis endpoint; a JavaScript-capable browser is necessary. Direct functions and the CLI support Kokoro, Kitten 0.8, Supertonic and Chatterbox. Other engines use the labelled studio controls. Browser Native cannot export audio.
+Local models download into the browser cache. No native TTS engine or Python installation is required. This is not a server-side HTTP synthesis endpoint; a JavaScript-capable browser is necessary. For direct functions and CLI engine IDs, check ttsRocks.capabilities().engines. Use --voices --engine kittenmini for multilingual Kitten TTS 2 voices. Other engines use the labelled studio controls. Browser Native cannot export audio.
 
 Optional text editing: await ttsRocks.text.generate({text: "Your passage", action: "improve"}) returns a draft without changing the editor. Also supports "summarize", status() and cancel(). Requires WebGPU and downloads Qwen3-0.6B (Apache-2.0) on first use. Up to 3,000 characters. Review facts before generating speech.
 

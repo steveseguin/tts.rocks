@@ -1,21 +1,25 @@
-import { KokoroTTS, env, ort, phonemize, phonemizeKokoro, AutoTokenizer, MusicgenForConditionalGeneration } from './thirdparty/neural/runtime.js';
+import { env, ort as gpuRuntime, phonemize, phonemizeKokoro, AutoTokenizer, MusicgenForConditionalGeneration } from './thirdparty/neural/runtime.js';
 import { splitText, joinAudio, pcmToWav, chunksToWav } from './audio-utils.js';
+import { compactVoices, gpuEngines, perVoiceModels } from './speech-models.js';
 import { cachedFetch } from './model-assets.js';
 
 const runtimeURL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/';
 const threads = self.crossOriginIsolated ? Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
-ort.env.wasm.numThreads = threads;
-ort.env.wasm.wasmPaths = runtimeURL;
+gpuRuntime.env.wasm.numThreads = threads;
+gpuRuntime.env.wasm.wasmPaths = runtimeURL;
 env.backends.onnx.wasm.numThreads = threads;
 env.backends.onnx.wasm.wasmPaths = runtimeURL;
 env.allowLocalModels = false;
 env.remotePathTemplate = '{model}/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/';
 
+const kokoroBase = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/';
+let assetBase, reportProgress, tokenizer, ort, cpuRuntime;
+let languageModule, languageResult, kittenDictionary;
 let instance;
 let instanceKey;
 let device;
 let dtype;
-let busy = false;
+let activeId, stopped;
 let kittenModels;
 let kokoroVoices;
 const styles = new Map();
@@ -29,10 +33,38 @@ function downloadProgress(name, info, progress) {
         percent: info.total ? Math.min(100, info.loaded / info.total * 100) : undefined });
 }
 
-async function initialize(options, progress) {
-    const key = [options.engine, options.device, options.quality, options.model].join(':');
-    if (instance && instanceKey === key) return;
+async function runtime(file) {
+    const response = await fetch(new URL(file, assetBase));
+    if (!response.ok) throw new Error('Could not load ' + file + '. Reload the page and try again.');
+    return response.arrayBuffer();
+}
+
+async function download(url) {
+    const name = url.split('/').pop();
+    const progress = reportProgress;
+    const response = await cachedFetch(url, info => downloadProgress(name, info, progress));
+    return response.arrayBuffer();
+}
+
+async function inferenceRuntime() {
+    if (device === 'webgpu') return gpuRuntime;
+    if (!cpuRuntime) {
+        // The CPU-only build skips the GPU bridge and uses a smaller WASM binary.
+        cpuRuntime = await import(/* @vite-ignore */ new URL('ort.wasm.min.mjs', assetBase).href);
+        cpuRuntime.env.wasm.numThreads = threads;
+        cpuRuntime.env.wasm.wasmPaths = assetBase;
+    }
+    return cpuRuntime;
+}
+
+async function initialize(options, progress, recovery) {
+    const { engine, voice, quality } = options;
+    const model = perVoiceModels.includes(engine) ? voice : engine === 'kittenpico' ? voice.slice(0, 2)
+        : engine === 'kitten-v08' ? options.model : '';
+    const key = [engine, model, gpuEngines.includes(engine) ? options.device : '', engine === 'kokoro' ? quality : ''].join(':');
+    if (instance && instanceKey === key && !recovery) return;
     if (instance) {
+        if (instance.release) await instance.release();
         if (instance.model && instance.model.dispose) await instance.model.dispose();
         if (instance.session) await instance.session.release();
         for (const name of ['dpOrt', 'textEncOrt', 'vectorEstOrt', 'vocoderOrt']) {
@@ -46,34 +78,77 @@ async function initialize(options, progress) {
     }
     styles.clear();
     device = 'wasm';
-    if (['kokoro', 'supertonic'].includes(options.engine) && (options.device === 'webgpu' || (options.device !== 'wasm' && options.engine === 'kokoro'))) {
-        try {
-            const preference = ['low-power', 'high-performance'].includes(options.powerPreference) ? options.powerPreference : undefined;
-            ort.env.webgpu.powerPreference = preference;
-            env.backends.onnx.webgpu.powerPreference = preference;
-            const adapter = navigator.gpu && await navigator.gpu.requestAdapter(preference ? { powerPreference: preference } : {});
-            if (adapter) {
-                if (options.engine === 'kokoro' && options.quality === 'fp16' && !adapter.features.has('shader-f16')) throw new Error('This GPU does not support FP16. Choose Full quality or Compact.');
-                device = 'webgpu';
-            }
-            else if (options.device === 'webgpu') throw new Error('WebGPU is unavailable. Select CPU or Automatic.');
-        } catch (error) {
-            if (options.device === 'webgpu' || (options.engine === 'kokoro' && options.quality === 'fp16')) throw error;
+    dtype = 'fp32';
+    const requested = recovery?.device || options.device;
+    let adapter;
+    if (gpuEngines.includes(engine) && requested !== 'wasm' && (engine !== 'supertonic' || requested === 'webgpu')) {
+        const preference = ['low-power', 'high-performance'].includes(options.powerPreference) ? options.powerPreference : undefined;
+        gpuRuntime.env.webgpu.powerPreference = preference;
+        env.backends.onnx.webgpu.powerPreference = preference;
+        try { adapter = navigator.gpu && await navigator.gpu.requestAdapter(preference ? { powerPreference: preference } : {}); } catch (_) {}
+        if (adapter) device = 'webgpu';
+        else if (requested === 'webgpu') throw new Error('WebGPU is unavailable. Select CPU or Automatic.');
+    }
+    const { vendor, architecture } = adapter?.info || {};
+    const windows = /^Win/.test(navigator.platform);
+    const rdna4 = windows && vendor === 'amd' && architecture === 'rdna-4';
+    const invalidHalf = rdna4 || (windows && ((vendor === 'intel' && architecture === 'xe-lpg') ||
+        (vendor === 'nvidia' && architecture === 'turing')));
+    // Only the second upsampler of these pinned graphs needs CPU execution on Windows RDNA 4.
+    function provider() {
+        if (device === 'webgpu' && rdna4 && ['kokoro', 'kittenmini'].includes(engine)) {
+            const prefix = engine === 'kokoro' ? '/decoder/decoder/generator' : '';
+            return { name: 'webgpu', forceCpuNodeNames: [prefix + '/ups.1/ConvTranspose'] };
+        }
+        return device;
+    }
+    if (engine === 'kokoro') {
+        dtype = recovery?.dtype || quality;
+        if (dtype === 'auto') dtype = device === 'wasm' ? 'q8' : !invalidHalf && adapter.features.has('shader-f16') ? 'fp16' : 'fp32';
+        if (dtype === 'fp16' && invalidHalf) dtype = 'fp32';
+        if (dtype === 'fp16' && device === 'webgpu' && !adapter.features.has('shader-f16')) throw new Error('This GPU cannot use FP16. Choose Automatic, Compact or Full quality.');
+        if (rdna4 && dtype === 'q8') {
+            device = 'wasm';
+            progress({ message: 'Using CPU for Compact on this AMD GPU.' });
         }
     }
-    if (options.engine === 'kokoro') {
-        env.remotePathTemplate = '{model}/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/';
-        dtype = options.quality === 'auto' ? (device === 'webgpu' ? 'fp32' : 'q8') : options.quality;
-        const load = () => KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
-            device, dtype, progress_callback: item => progress({ message: item.file ? `Loading ${item.file}` : 'Preparing Kokoro…', percent: item.progress })
-        });
-        try { instance = await load(); }
-        catch (error) {
-            if (device !== 'webgpu' || options.device === 'webgpu') throw error;
-            device = 'wasm'; dtype = 'q8';
-            progress({ message: 'GPU initialization failed; loading the compact CPU model…' });
-            instance = await load();
+    try {
+        await loadModel(options, progress, provider());
+    } catch (error) {
+        if (device !== 'webgpu') throw error;
+        if (dtype === 'fp16' && quality === 'auto') {
+            progress({ message: 'Trying full precision on the GPU...' });
+            return initialize(options, progress, { device: 'webgpu', dtype: 'fp32' });
         }
+        if (options.device !== 'auto') throw error;
+        progress({ message: 'GPU initialization failed. Loading the CPU model...' });
+        return initialize(options, progress, { device: 'wasm', dtype: quality === 'fp32' ? 'fp32' : 'q8' });
+    }
+    instanceKey = key;
+}
+
+async function loadModel(options, progress, provider) {
+    const { engine, voice } = options;
+    if (Object.hasOwn(compactVoices, engine)) {
+        if (!Object.hasOwn(compactVoices[engine], voice)) throw new Error('Choose a valid voice for this model.');
+        dtype = { phonon: 'q8', nanoedge: 'fp32', melo: 'fp32', 'piper-multi': 'fp32' }[engine] || 'int8';
+        if (engine === 'melo') {
+            const { loadMelo } = await import('./melo.js');
+            instance = await loadMelo(await inferenceRuntime(), voice, device, download);
+        } else {
+            const { loadCompactVoice } = await import('./compact-engines.js');
+            const backend = ['mesm', 'phonon', 'sano'].includes(engine) ? null : await inferenceRuntime();
+            instance = await loadCompactVoice(options, download, runtime, kokoroBase, multilingualPhonemes, backend, provider);
+            if (instance.dtype) dtype = instance.dtype;
+        }
+    } else if (engine === 'kokoro') {
+        env.remotePathTemplate = '{model}/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/';
+        const file = dtype === 'fp32' ? 'model.onnx' : dtype === 'fp16' ? 'model_fp16.onnx' : 'model_quantized.onnx';
+        const [backend, bytes, encoder] = await Promise.all([inferenceRuntime(), download(kokoroBase + 'onnx/' + file),
+            tokenizer || AutoTokenizer.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX')]);
+        ort = backend;
+        tokenizer = encoder;
+        instance = { session: await ort.InferenceSession.create(bytes, { executionProviders: [provider], graphOptimizationLevel: 'all' }) };
     } else if (options.engine === 'musicgen') {
         device = 'wasm';
         dtype = 'q8 / FP32 audio decoder';
@@ -86,36 +161,39 @@ async function initialize(options, progress) {
         instance = { tokenizer, model };
     } else if (options.engine === 'kitten-v08') {
         device = 'wasm';
+        ort = await inferenceRuntime();
         if (!kittenModels) kittenModels = await (await fetch(new URL('./thirdparty/neural/kitten-models.json', import.meta.url))).json();
         const model = kittenModels[options.model] || kittenModels.nano;
         progress({ message: `Loading Kitten ${options.model || 'nano'} 0.8…` });
         const bytes = await (await cachedFetch(model.base + model.config.model_file,
             info => downloadProgress(`Kitten ${options.model || 'nano'}`, info, progress))).arrayBuffer();
-        instance = { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), config: model, assetBase: options.assetBase };
+        instance = { session: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), config: model };
         dtype = options.model === 'nano' ? 'int8' : 'fp32';
     } else if (options.engine === 'supertonic') {
         const helper = await import('./thirdparty/neural/supertonic.js');
+        const backend = await inferenceRuntime();
         const loaded = await helper.loadTextToSpeech(supertonicBase + '/onnx', {
             executionProviders: [device], graphOptimizationLevel: 'all'
-        }, (name, index, count, info) => info ? downloadProgress(name, info, progress) : progress({ message: `Loading Supertonic ${index}/${count}: ${name}...` }));
+        }, (name, index, count, info) => info ? downloadProgress(name, info, progress) : progress({ message: `Loading Supertonic ${index}/${count}: ${name}...` }), backend);
         instance = loaded.textToSpeech;
         dtype = 'fp32';
     } else throw new Error('Unknown local engine');
-    instanceKey = key;
+}
+
+async function kittenStyle(voice) {
+    const { config } = instance;
+    const voiceId = config.config.voice_aliases[voice];
+    const table = config.voices[voiceId];
+    if (!table) throw new Error('Choose a Kitten voice');
+    if (!styles.has(voiceId)) styles.set(voiceId, new Float32Array(await runtime(table.file)));
+    return { table, voiceId };
 }
 
 async function kitten(text, voice, speed) {
     const { config, session } = instance;
-    const voiceId = config.config.voice_aliases[voice];
-    const table = config.voices[voiceId];
-    if (!table) throw new Error('Choose a Kitten voice');
-    if (!styles.has(voiceId)) {
-        const response = await fetch(new URL(table.file, instance.assetBase));
-        if (!response.ok) throw new Error('Could not load the Kitten voice');
-        styles.set(voiceId, new Float32Array(await response.arrayBuffer()));
-    }
+    const { table, voiceId } = await kittenStyle(voice);
     const symbols = '$' + ';:,.!?¡¿—…"«»"" ' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' + "ɑɐɒæɓʙβɔɕçɗɖðʤəɘɚɛɜɝɞɟʄɡɠɢʛɦɧħɥʜɨɪʝɭɬɫɮʟɱɯɰŋɳɲɴøɵɸθœɶʘɹɺɾɻʀʁɽʂʃʈʧʉʊʋⱱʌɣɤʍχʎʏʑʐʒʔʡʕʢǀǁǂǃˈˌːˑʼʴʰʱʲʷˠˤ˞↓↑→↗↘'̩'ᵻ";
-    const dictionary = new Map(Array.from(symbols, (symbol, index) => [symbol, index]));
+    const dictionary = kittenDictionary ??= new Map(Array.from(symbols, (symbol, index) => [symbol, index]));
     const phonemes = (await phonemize(text, 'en-us')).join(' ');
     // Match the upstream Unicode word/punctuation tokenizer, including stress marks.
     const normalized = (phonemes.match(/[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]/gu) || []).join(' ');
@@ -131,45 +209,196 @@ async function kitten(text, voice, speed) {
     try {
         output = await session.run(feeds);
         const tensor = output[session.outputNames[0]];
-        // The model appends a padding tail; follow the upstream 0.8 decoder.
-        const audio = tensor.data.slice(0, Math.max(1, tensor.data.length - 5000));
-        return { audio, sampling_rate: 24000 };
+        // Keep voiced samples at the end of short words such as "hi".
+        const samples = tensor.data;
+        let end = samples.length;
+        if (end < 24000) {
+            const limit = Math.max(1, end - 5000);
+            while (end > limit && Math.abs(samples[end - 1]) < 0.003) end--;
+            end = Math.min(samples.length, end + 480);
+        } else end -= 5000;
+        const audio = samples.slice(0, end);
+        return audio;
     } finally {
         Object.values(feeds).forEach(value => value.dispose());
         if (output) Object.values(output).forEach(value => value.dispose());
     }
 }
 
-async function kokoroBlend(inputIds, voice, speed) {
-    // Use the same tensor class as the loaded Kokoro tokenizer and model.
-    const Tensor = inputIds.constructor;
-    const row = 256 * Math.min(Math.max(inputIds.dims.at(-1) - 2, 0), 509);
-    const values = new Float32Array(256);
-    for (const [source, weight] of Object.entries(voice.blend)) {
-        if (!styles.has(source)) {
-            const url = `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/${source}.bin`;
-            const response = await cachedFetch(url);
-            const data = new Float32Array(await response.arrayBuffer());
-            if (data.length !== 510 * 256) throw new Error('The Kokoro voice download is incomplete. Clear its saved downloads and try again.');
-            styles.set(source, data);
-        }
-        const data = styles.get(source);
-        for (let i = 0; i < values.length; i++) values[i] += data[row + i] * weight;
+async function loadLanguageModule() {
+    if (!languageModule) {
+        const { createPiperPhonemize } = await import(/* @vite-ignore */ new URL('../piper/piper-o91UDS6e.js', assetBase).href);
+        languageModule = await createPiperPhonemize({
+            locateFile: name => new URL('../piper/' + name, assetBase).href,
+            print: line => { if (languageResult) languageResult(line); },
+            printErr: line => console.warn(line)
+        });
     }
-    const style = new Tensor('float32', values, [1, 256]);
-    const rate = new Tensor('float32', [speed], [1]);
-    let waveform;
+}
+
+async function multilingualPhonemes(text, language, raw = false) {
+    if (!languageModule) await loadLanguageModule();
+    const phonemes = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { languageResult = null; reject(new Error('Speech pronunciation timed out.')); }, 15000);
+        languageResult = line => {
+            try {
+                const value = JSON.parse(line);
+                if (!Array.isArray(value.phonemes)) return;
+                clearTimeout(timer); languageResult = null; resolve(raw ? value.phonemes : value.phonemes.join(''));
+            } catch (_) {}
+        };
+        try { languageModule.callMain(['-l', language, '--input', JSON.stringify([{ text }]), '--espeak_data', '/espeak-ng-data']); }
+        catch (error) { clearTimeout(timer); languageResult = null; reject(error); }
+    });
+    if (raw) return phonemes;
+    return phonemes.replace(/d\u0292/g, '\u02a4').replace(/t\u0283/g, '\u02a7').replace(/dz/g, '\u02a3').replace(/ts/g, '\u02a6').replace(/-/g, '').trim();
+}
+
+function prepareAudio(samples, gpu, normalize) {
+    // A tight loop avoids a callback for every sample on the real-time path.
+    if (samples.length) {
+        let i = 0, peak = 0;
+        // Invalid GPU output can include isolated spikes tens of times above full scale.
+        for (; i < samples.length; i++) {
+            const value = Math.abs(samples[i]);
+            if (!Number.isFinite(value) || (gpu && value >= 4)) break;
+            if (normalize && value > peak) peak = value;
+        }
+        if (i === samples.length) {
+            // Reduce only over-range phrases, before streaming or writing the WAV.
+            if (peak > 1) {
+                const gain = 0.98 / peak;
+                for (let j = 0; j < samples.length; j++) samples[j] *= gain;
+            }
+            return;
+        }
+    }
+    const error = new Error('Speech model returned invalid audio.');
+    if (gpu) error.neuralInferenceFailure = true;
+    throw error;
+}
+
+async function kokoroStyle(voice) {
+    if (!kokoroVoices) kokoroVoices = await (await fetch(new URL('./thirdparty/neural/kokoro-voices.json', import.meta.url))).json();
+    if (!Object.hasOwn(kokoroVoices, voice)) throw new Error('Choose a valid Kokoro voice.');
+    const sources = kokoroVoices[voice].blend || { [voice]: 1 };
+    for (const source of Object.keys(sources)) {
+        if (styles.has(source)) continue;
+        const data = new Float32Array(await download(kokoroBase + 'voices/' + source + '.bin'));
+        if (data.length !== 510 * 256) throw new Error('The Kokoro voice download is incomplete. Clear its downloads and try again.');
+        styles.set(source, data);
+    }
+    return sources;
+}
+
+async function kokoro(text, voice, speed) {
+    const sources = await kokoroStyle(voice);
+    const language = { e: 'es', p: 'pt-br', f: 'fr', i: 'it', h: 'hi' }[voice[0]];
+    const phonemes = language ? await multilingualPhonemes(text, language) : await phonemizeKokoro(text, voice[0]);
+    const { input_ids } = tokenizer(phonemes, { truncation: false });
+    if (input_ids.dims.at(-1) > 510) return false;
+    const offset = 256 * Math.min(Math.max(input_ids.dims.at(-1) - 2, 0), 509);
+    const values = new Float32Array(256);
+    for (const [source, weight] of Object.entries(sources)) {
+        const data = styles.get(source);
+        for (let i = 0; i < values.length; i++) values[i] += data[offset + i] * weight;
+    }
+    const feeds = {
+        input_ids: new ort.Tensor('int64', input_ids.data, input_ids.dims),
+        style: new ort.Tensor('float32', values, [1, 256]),
+        speed: new ort.Tensor('float32', [speed], [1])
+    };
+    let output;
     try {
-        ({ waveform } = await instance.model({ input_ids: inputIds, style, speed: rate }));
-        return { audio: Float32Array.from(waveform.data), sampling_rate: 24000 };
+        output = await instance.session.run(feeds);
+        return output.waveform.data.slice();
+    } catch (error) {
+        error.neuralInferenceFailure = true;
+        throw error;
     } finally {
-        style.dispose(); rate.dispose(); waveform?.dispose();
+        Object.values(feeds).forEach(t => t.dispose());
+        if (output) Object.values(output).forEach(t => t.dispose());
+    }
+}
+
+async function supertonicStyle(voice) {
+    if (!styles.has(voice)) {
+        const helper = await import('./thirdparty/neural/supertonic.js');
+        styles.set(voice, await helper.loadVoiceStyle([supertonicBase + '/voice_styles/' + voice + '.json']));
+    }
+    return styles.get(voice);
+}
+
+async function prepareVoice(options) {
+    const { engine, voice, language } = options;
+    if (engine === 'kokoro') await kokoroStyle(voice);
+    if (engine === 'kitten-v08') await kittenStyle(voice);
+    if (engine === 'supertonic') await supertonicStyle(voice);
+    if (instance.prepare) await instance.prepare(voice);
+    if (engine === 'piper-multi' || (['kittenpico', 'kittenmini', 'paradee', 'kokoro'].includes(engine) && !language.startsWith('en'))) {
+        await loadLanguageModule();
+    }
+}
+
+async function synthesize(text, voice, options, emit) {
+    const { engine, speed } = options;
+    if (instance.speak) return (await instance.speak(text, emit, voice, speed)) !== false;
+    if (engine === 'kokoro') {
+        const audio = await kokoro(text, voice, speed);
+        if (!audio) return false;
+        emit(audio);
+    } else if (engine === 'kitten-v08') {
+        emit(await kitten(text, voice, speed));
+    } else {
+        const style = await supertonicStyle(voice);
+        try {
+            const result = await instance._infer([text], [options.language.split('-')[0]], style, options.steps || 5, speed);
+            emit(result.wav.subarray(0, Math.round(result.duration[0] * instance.sampleRate)));
+        } catch (error) {
+            error.neuralInferenceFailure = true;
+            throw error;
+        }
+    }
+    return true;
+}
+
+// A GPU can fail on the first inference even after loading successfully.
+// Retry only the unfinished sentence and never replay samples already emitted.
+async function generatePart(text, voice, options, progress, onSamples) {
+    let emitted = false;
+    function emit(samples) {
+        if (stopped) throw new Error('Generation stopped.');
+        prepareAudio(samples, device === 'webgpu', options.engine === 'kokoro' || options.engine === 'supertonic');
+        emitted = true;
+        onSamples(samples);
+    }
+    while (true) {
+        try {
+            const generated = await synthesize(text, voice, options, emit);
+            if (generated && !emitted) throw new Error('No speech generated. Enter words in the selected language.');
+            if (generated) instance.warmedUp = true;
+            return generated;
+        } catch (error) {
+            if (stopped || emitted || !error.neuralInferenceFailure || device !== 'webgpu') throw error;
+            if (dtype === 'fp16') {
+                progress({ message: 'Trying full precision on the GPU...' });
+                await initialize(options, progress, { device: 'webgpu', dtype: 'fp32' });
+            } else if (options.device === 'auto') {
+                progress({ message: 'GPU unavailable. Loading the CPU voice...' });
+                await initialize(options, progress, { device: 'wasm', dtype: options.quality === 'fp32' ? 'fp32' : 'q8' });
+            } else throw error;
+        }
     }
 }
 
 self.onmessage = async ({ data: { id, type, options } }) => {
-    if (busy) { self.postMessage({ id, error: 'A speech request is already running' }); return; }
-    busy = true;
+    if (type === 'stop') {
+        if (id === activeId) stopped = true;
+        return;
+    }
+    if (activeId != null) { self.postMessage({ id, error: 'A speech request is already running' }); return; }
+    activeId = id;
+    stopped = false;
     const progress = data => self.postMessage({ id, type: 'progress', ...data }, data.chunk ? [data.chunk.buffer] : []);
     try {
         if (type === 'voices') {
@@ -177,9 +406,20 @@ self.onmessage = async ({ data: { id, type, options } }) => {
             self.postMessage({ id, result: kokoroVoices });
             return;
         }
+        assetBase = options.assetBase;
+        reportProgress = progress;
         await initialize(options, progress);
+        if (stopped) throw new Error('Generation stopped.');
         progress({ device, dtype, message: `Model ready on ${device === 'webgpu' ? 'GPU (WebGPU)' : 'CPU'}.` });
         if (type === 'prepare') {
+            await prepareVoice(options);
+            if (stopped) throw new Error('Generation stopped.');
+            if (device === 'webgpu' && !instance.warmedUp) {
+                progress({ message: 'Warming up the GPU...' });
+                const lang = options.language.split('-')[0];
+                const text = { ja: 'はい', ko: '네', zh: '好', hi: 'हाँ', ru: 'да' }[lang] || 'Hi.';
+                await generatePart(text, options.voice, options, progress, () => {});
+            }
             self.postMessage({ id, result: { device, dtype } });
             return;
         }
@@ -206,7 +446,9 @@ self.onmessage = async ({ data: { id, type, options } }) => {
         const cues = [];
         let sampleOffset = 0;
         let generatedSamples = 0;
-        let sampleRate = 24000;
+        const sampleRate = instance.sampleRate || 24000;
+        // Phonon and mesm emit consecutive blocks of one waveform.
+        const continuous = options.engine === 'phonon' || options.engine === 'mesm';
         const chunkSize = Math.max(60, Math.min(240, Number(options.chunkSize) || 240));
         const maxLength = options.engine === 'supertonic' && /^(ko|ja)/.test(options.language) ? Math.min(120, chunkSize) : chunkSize;
         const turns = options.turns || [{ text: options.text, voice: options.voice }];
@@ -217,56 +459,46 @@ self.onmessage = async ({ data: { id, type, options } }) => {
             sentences.splice(0, 1, ...splitText(first.text, 120).map(text => ({ ...first, text })));
         }
         const started = performance.now();
+        const metrics = () => ({ device, dtype, duration: generatedSamples / sampleRate, seconds: (performance.now() - started) / 1000 });
+        function stream(samples, gap) {
+            const chunk = continuous ? samples.slice() : joinAudio([samples], sampleRate);
+            progress({ chunk, sampleRate, gap, ...metrics() });
+        }
         for (let index = 0; index < sentences.length; index++) {
             progress({ message: `Generating part ${index + 1} of ${sentences.length}…`, percent: index / sentences.length * 100 });
-            let audio;
             const sentence = sentences[index];
-            if (options.engine === 'kokoro') {
-                const voice = sentence.voice || 'af_aoede';
-                if (!kokoroVoices) kokoroVoices = await (await fetch(new URL('./thirdparty/neural/kokoro-voices.json', import.meta.url))).json();
-                const phonemes = await phonemizeKokoro(sentence.text, voice[0]);
-                const { input_ids } = instance.tokenizer(phonemes, { truncation: false });
-                if (input_ids.dims.at(-1) > 510) {
-                    const length = Array.from(sentence.text).length;
-                    if (length < 2) throw new Error('This text cannot fit in the speech model');
-                    sentences.splice(index, 1, ...splitText(sentence.text, Math.max(1, Math.floor(length / 2))).map(text => ({ ...sentence, text })));
-                    index--;
-                    continue;
-                }
-                audio = kokoroVoices[voice]?.blend
-                    ? await kokoroBlend(input_ids, kokoroVoices[voice], options.speed)
-                    : await instance.generate_from_ids(input_ids, { voice, speed: options.speed });
-            } else if (options.engine === 'kitten-v08') {
-                audio = await kitten(sentence.text, sentence.voice, options.speed);
-            } else {
-                const helper = await import('./thirdparty/neural/supertonic.js');
-                if (!styles.has(sentence.voice)) styles.set(sentence.voice, await helper.loadVoiceStyle([supertonicBase + '/voice_styles/' + sentence.voice + '.json']));
-                const result = await instance._infer([sentence.text], [options.language.split('-')[0]], styles.get(sentence.voice), options.steps || 5, options.speed);
-                sampleRate = instance.sampleRate;
-                audio = { audio: Float32Array.from(result.wav).slice(0, Math.round(result.duration[0] * sampleRate)), sampling_rate: sampleRate };
+            let length = 0;
+            const generated = await generatePart(sentence.text, sentence.voice, options, progress, samples => {
+                // Hold one block until we know whether a sentence pause follows it.
+                if (options.stream && length) stream(chunks.at(-1), 0);
+                chunks.push(samples);
+                pauses.push(0);
+                length += samples.length;
+                generatedSamples += samples.length;
+            });
+            if (!generated) {
+                const size = Array.from(sentence.text).length;
+                if (size < 2 || length) throw new Error('This text cannot fit in the speech model');
+                sentences.splice(index, 1, ...splitText(sentence.text, Math.floor(size / 2)).map(text => ({ ...sentence, text })));
+                index--;
+                continue;
             }
-            sampleRate = audio.sampling_rate;
-            chunks.push(audio.audio);
-            generatedSamples += audio.audio.length;
             const next = sentences[index + 1];
             const pause = next ? (next.turnIndex !== sentence.turnIndex ? options.turnPauseMs || 0 : options.pauseMs || 0) : 0;
-            pauses.push(pause);
+            pauses[pauses.length - 1] = pause;
             if (sentence.speaker) {
                 if (!cues[sentence.turnIndex]) cues[sentence.turnIndex] = { speaker: sentence.speaker, text: turns[sentence.turnIndex].text, start: sampleOffset / sampleRate };
-                cues[sentence.turnIndex].end = (sampleOffset + audio.audio.length) / sampleRate;
+                cues[sentence.turnIndex].end = (sampleOffset + length) / sampleRate;
             } else if (options.includeCues) {
-                cues.push({ text: sentence.text, start: sampleOffset / sampleRate, end: (sampleOffset + audio.audio.length) / sampleRate });
+                cues.push({ text: sentence.text, start: sampleOffset / sampleRate, end: (sampleOffset + length) / sampleRate });
             }
-            sampleOffset += audio.audio.length + Math.round(sampleRate * pause / 1000);
-            const metrics = { device, dtype, duration: generatedSamples / sampleRate, seconds: (performance.now() - started) / 1000 };
-            if (options.stream) {
-                const chunk = joinAudio([audio.audio], sampleRate);
-                progress({ chunk, sampleRate, gap: pause / 1000, ...metrics });
-            } else progress(metrics);
+            sampleOffset += length + Math.round(sampleRate * pause / 1000);
+            if (options.stream) stream(chunks.at(-1), pause / 1000);
+            else progress(metrics());
         }
-        self.postMessage({ id, result: { blob: chunksToWav(chunks, sampleRate, pauses), duration: sampleOffset / sampleRate, generatedDuration: generatedSamples / sampleRate,
+        self.postMessage({ id, result: { blob: chunksToWav(chunks, sampleRate, pauses, !continuous), duration: sampleOffset / sampleRate, generatedDuration: generatedSamples / sampleRate,
             seconds: (performance.now() - started) / 1000, device, dtype, chunks: chunks.length, cues, sampleRate } });
     } catch (error) {
         self.postMessage({ id, error: error.message || String(error) });
-    } finally { busy = false; }
+    } finally { activeId = null; reportProgress = null; }
 };

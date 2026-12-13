@@ -1,5 +1,7 @@
-import { ort } from './runtime.js';
+import { ort as defaultRuntime } from './runtime.js';
 import { cachedFetch } from '../../model-assets.js';
+
+let ort = defaultRuntime;
 
 // Available languages for multilingual TTS
 export const AVAILABLE_LANGS = ['en', 'ko', 'ja', 'ar', 'bg', 'cs', 'da', 'de', 'el', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi', 'na'];
@@ -175,10 +177,9 @@ export class TextToSpeech {
             Object.values(dpOutputs).forEach(release);
             const encoded = await this.textEncOrt.run({ text_ids: textIdsTensor, style_ttl: style.ttl, text_mask: textMaskTensor });
             Object.values(encoded).forEach(keep);
-            const { xt, latentMask } = this.sampleNoisyLatent(duration, this.sampleRate, this.cfgs.ae.base_chunk_size,
+            const { xt, shape, latentMask } = this.sampleNoisyLatent(duration, this.sampleRate, this.cfgs.ae.base_chunk_size,
                 this.cfgs.ttl.chunk_compress_factor, this.cfgs.ttl.latent_dim);
-            const shape = [bsz, xt[0].length, xt[0][0].length];
-            let latent = keep(new ort.Tensor('float32', Float32Array.from(xt.flat(2)), shape));
+            let latent = keep(new ort.Tensor('float32', xt, shape));
             const mask = keep(new ort.Tensor('float32', Float32Array.from(latentMask.flat(2)), [bsz, 1, latentMask[0][0].length]));
             const total = keep(new ort.Tensor('float32', new Float32Array(bsz).fill(totalStep), [bsz]));
             for (let step = 0; step < totalStep; step++) {
@@ -243,36 +244,23 @@ export class TextToSpeech {
         const latentLen = Math.floor((wavLenMax + chunkSize - 1) / chunkSize);
         const latentDimVal = latentDim * chunkCompress;
 
-        const xt = [];
-        for (let b = 0; b < bsz; b++) {
-            const batch = [];
-            for (let d = 0; d < latentDimVal; d++) {
-                const row = [];
-                for (let t = 0; t < latentLen; t++) {
-                    // Box-Muller transform
-                    const u1 = Math.max(0.0001, Math.random());
-                    const u2 = Math.random();
-                    const val = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
-                    row.push(val);
-                }
-                batch.push(row);
-            }
-            xt.push(batch);
-        }
-
-        const latentLengths = wavLengths.map(len => Math.floor((len + chunkSize - 1) / chunkSize));
-        const latentMask = this.lengthToMask(latentLengths, latentLen);
-
-        // Apply mask
+        // Fill the tensor in place and use both Gaussian samples from each pair.
+        // Padding remains zero for shorter members of the batch.
+        const xt = new Float32Array(bsz * latentDimVal * latentLen);
+        const latentLengths = wavLengths.map(len => Math.ceil(len / chunkSize));
         for (let b = 0; b < bsz; b++) {
             for (let d = 0; d < latentDimVal; d++) {
-                for (let t = 0; t < latentLen; t++) {
-                    xt[b][d][t] *= latentMask[b][0][t];
+                const start = (b * latentDimVal + d) * latentLen;
+                const end = start + latentLengths[b];
+                for (let i = start; i < end; i += 2) {
+                    const radius = Math.sqrt(-2 * Math.log(1 - Math.random()));
+                    const angle = Math.random() * Math.PI * 2;
+                    xt[i] = radius * Math.cos(angle);
+                    if (i + 1 < end) xt[i + 1] = radius * Math.sin(angle);
                 }
             }
         }
-
-        return { xt, latentMask };
+        return { xt, shape: [bsz, latentDimVal, latentLen], latentMask: this.lengthToMask(latentLengths, latentLen) };
     }
 
     lengthToMask(lengths, maxLen = null) {
@@ -368,7 +356,8 @@ export async function loadOnnx(onnxPath, options, onProgress) {
 /**
  * Load all TTS components
  */
-export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCallback = null) {
+export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCallback = null, runtime = defaultRuntime) {
+    ort = runtime;
     console.log('Using WebAssembly/WebGPU for inference');
 
     const cfgs = await loadCfgs(onnxDir);
@@ -389,7 +378,13 @@ export async function loadTextToSpeech(onnxDir, sessionOptions = {}, progressCal
     try {
         for (let i = 0; i < modelPaths.length; i++) {
             if (progressCallback) progressCallback(modelPaths[i].name, i + 1, modelPaths.length);
-            sessions.push(await loadOnnx(modelPaths[i].path, sessionOptions,
+            // Keep denoising tensors on the GPU between steps. The small text graphs run on CPU.
+            let options = sessionOptions;
+            if (sessionOptions.executionProviders?.includes('webgpu')) {
+                if (i < 2) options = { ...options, executionProviders: ['wasm'] };
+                if (i === 2) options = { ...options, preferredOutputLocation: 'gpu-buffer' };
+            }
+            sessions.push(await loadOnnx(modelPaths[i].path, options,
                 info => { if (progressCallback) progressCallback(modelPaths[i].name, i + 1, modelPaths.length, info); }));
         }
         const [dpOrt, textEncOrt, vectorEstOrt, vocoderOrt] = sessions;

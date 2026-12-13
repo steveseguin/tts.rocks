@@ -93,7 +93,7 @@ For extension developers: `window.ttsRocks` lives in the page's JavaScript world
 
 Upload PDF, TXT, Markdown, DOCX or ODT with **Upload file** (`#uploadDocument`, file input `#documentFile`), or choose **Long text** for pasted text. Review the editable text before generating. Scanned PDFs need OCR first. Imports stay on the device and accept up to 25 MB, 500 PDF pages and 100,000 characters; split larger documents before importing.
 
-Select the engine and voice using the studio controls. Document generation supports Kokoro, Kitten 0.8, Supertonic and Chatterbox. Choose **Single voice**, **Alternate narrators**, or an existing **A:/B: script** under Recording format. Chatterbox supports one narrator. Text is read as written; these formats do not rewrite a document into a discussion.
+Choose a local narration engine, language and voice using the studio controls. The document API uses the settings on the page. Choose **Single voice**, **Alternate narrators**, or an existing **A:/B: script** under Recording format. Use **Single voice** for Chatterbox, mesm-tts, sanoTTS, MeloTTS or Piper language packs. Text is read as written; these formats do not rewrite a document into a discussion.
 
 ```js
 // In Playwright, after opening the page and awaiting ttsRocks.ready():
@@ -120,7 +120,7 @@ The AI-assistant panel copies document instructions and JavaScript while documen
 
 ## Call functions inside the page
 
-`window.ttsRocks` is the public browser API, version `1.2`. It supports **kokoro**, **kitten-v08**, **supertonic**, and **chatterbox**. Calls run inside the loaded TTS.Rocks page, such as through `page.evaluate()` in Playwright. They do not run directly in a Node shell. Generation uses the same worker as the studio and does not play audio or change your saved voice settings.
+`window.ttsRocks` is the public browser API, version `1.4`. Use `ttsRocks.capabilities().engines` to see the available narration engines. Calls run inside the loaded TTS.Rocks page, such as through `page.evaluate()` in Playwright. They do not run directly in a Node shell. Generation uses the same worker as the studio and does not play audio or change your saved voice settings.
 
 ```js
 await ttsRocks.ready();
@@ -163,23 +163,29 @@ Unknown options and invalid values are rejected. Supply text or speaker turns, n
 | Option | Values / default |
 | --- | --- |
 | `text` | Nonempty text, up to 5000 characters |
-| `engine` | `kokoro` (default), `kitten-v08`, `supertonic`, `chatterbox` |
-| `voice` | ID from `listVoices`; defaults to `af_aoede`, `Bella`, `F1`, or `default`, respectively |
-| `language` | `en-US` by default; Kokoro, Kitten and Chatterbox are English; Supertonic supports languages listed by `listVoices` |
-| `speed` | Number from 0.5 to 2; default 1; Chatterbox requires 1 |
-| `device` | `wasm` (CPU, default), `auto`, `webgpu`; Kitten always uses CPU |
-| `quality` | Kokoro `q8` (default), `auto`, `fp32`, `fp16`; FP16 requires compatible WebGPU |
-| `model` | Kitten `nano` (default), `micro`, `mini` |
+| `engine` | `kokoro` (default), `kittenmini`, `kittenpico`, `kitten-v08`, `supertonic`, `paradee`, `sano`, `melo`, `piper-multi`, `mesm`, `phonon`, `nanoedge`, `kale`, `kaletiny`, `chatterbox` |
+| `voice` | ID from `listVoices`. Omit to choose a default voice for the language |
+| `language` | Use a code from the voice's `language` or `languages`. Defaults to the voice's language or English. Supertonic accepts `na` for mixed languages |
+| `speed` | Number from 0.5 to 2, default 1. Chatterbox, Phonon and sanoTTS require 1 |
+| `device` | `wasm` (CPU, default), `auto` or `webgpu`. GPU engines are Kokoro, Kitten 2 Mini, MeloTTS, Supertonic and Chatterbox |
+| `quality` | Kokoro `q8` (default), `auto`, `fp32` or `fp16`. Choose `auto` to match GPU precision to the device |
+| `model` | Kitten 0.8 `nano` (default), `micro`, `mini` |
 | `steps` | Supertonic integer from 1 to 10; default 5 |
 | `pauseMs` | Added gap between text chunks, 0 to 5000; default 0 |
 | `chunkSize` | Integer from 60 to 240 characters; default 240; Chatterbox caps chunks at 180 |
 | `powerPreference` | `default`, `low-power`, `high-performance` |
-| `turns` | Kokoro, Kitten and Supertonic: up to 100 objects `{speaker: "A", text: "Hello.", voice: "af_aoede"}`; speaker is A or B; combined text limit is 5000 characters |
+| `turns` | Up to 100 turns in one language, 5000 characters total. Use `{speaker: "A", text: "Hello.", voice: "af_aoede"}` with speaker A or B. Supported by Kokoro, Kitten, Supertonic, Paradee, Phonon, Nano Edge and Kale |
 | `turnPauseMs` | Gap between speaker turns, 0 to 5000; default 300 |
 | `exaggeration` | Chatterbox expression, 0 to 1.5; default 0.5 |
 | `referenceAudio` | Chatterbox only: an in-page audio Blob or File, under 20 MB and 3–30 seconds; the first 10 seconds are used |
 
-Kokoro's voice list includes eight presets with `blend` metadata identifying the two voices mixed equally. For example, use `voice: 'af_heart_bella'`. Model and voice assets are Apache-2.0.
+For Spanish narration, list the voices with `node tts-rocks.mjs --local --voices --engine kittenmini`. Select a voice by ID or pass just the language to use its first voice.
+
+```js
+await ttsRocks.generate({ engine: 'kittenmini', voice: 'es-lucia', text: 'Buenos días.' });
+```
+
+Kokoro's voice list includes eight presets with `blend` metadata identifying the two voices mixed equally. For example, use `voice: 'af_heart_bella'`. Kokoro model and voice assets are Apache-2.0.
 
 Chatterbox uses an MIT model and default voice, with approximately 1.5 GB of downloads. Use a desktop; preparation and CPU synthesis can take several minutes. Choose `device: 'webgpu'` on compatible hardware. It supports single-voice narration, with chunk timing captions. A speech-token limit error means the recording is incomplete; reduce `chunkSize` and retry.
 

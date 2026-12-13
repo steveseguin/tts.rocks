@@ -1011,7 +1011,7 @@
                     <div class="form-group">
                         <label for="scriptMode">Recording format</label>
                         <select id="scriptMode"><option value="narration">Single voice</option><option value="dialogue">Two speakers (A:/B:)</option><option value="alternating" id="alternateNarrators" disabled hidden>Alternate narrators</option></select>
-                        <div id="dialogueHint" class="api-key-hint" hidden>Start each turn with A: or B:. Set both voices in the Voice tab. Kokoro, Kitten 0.8 and Supertonic support podcasts. Speaker labels are not spoken.</div>
+                        <div id="dialogueHint" class="api-key-hint" hidden>Start each turn with A: or B:. Set both voices in the Voice tab. Speaker labels are not spoken.</div>
                     </div>
                     <div class="editor-footer">
                         <details class="inline-help">
@@ -1052,21 +1052,43 @@
                         <div class="form-group">
                             <label for="engineSelect">TTS Engine</label>
                             <select id="engineSelect" aria-describedby="engineDescription">
-                                <option value="kokoro">Kokoro (Local, High Quality)</option>
-                                <option value="chatterbox">Chatterbox (Local, Expressive / Cloning)</option>
-                                <option value="kitten-v08">Kitten 0.8 (Local, Compact)</option>
-                                <option value="supertonic">Supertonic 3 (Local, Multilingual)</option>
-                                <option value="pocket">Pocket TTS (Local, Voice Cloning)</option>
-                                <option value="musicgen">MusicGen (Local music, non-commercial)</option>
-                                <option value="piper">Piper (Local, Fast)</option>
-                                <option value="espeak">eSpeak (Local, Lightweight)</option>
-                                <option value="kitten">Kitten 0.1 (Local, Legacy)</option>
-                                <option value="browser">Browser Native</option>
-                                <option value="elevenlabs">ElevenLabs (API)</option>
-                                <option value="openai">OpenAI (API)</option>
-                                <option value="google">Google Cloud (API)</option>
+                                <optgroup label="Local multilingual voices">
+                                    <option value="kokoro">Kokoro</option>
+                                    <option value="kittenmini">Kitten TTS 2 Mini</option>
+                                    <option value="kittenpico">Kitten TTS 2 Pico</option>
+                                    <option value="supertonic">Supertonic 3</option>
+                                    <option value="paradee">Paradee</option>
+                                    <option value="sano">sanoTTS</option>
+                                    <option value="melo">MeloTTS</option>
+                                    <option value="piper-multi">Piper language packs</option>
+                                    <option value="espeak">eSpeak</option>
+                                </optgroup>
+                                <optgroup label="Local English voices">
+                                    <option value="mesm">mesm-tts</option>
+                                    <option value="phonon">Phonon 31M</option>
+                                    <option value="nanoedge">Nano Edge</option>
+                                    <option value="kale">Kale Nano</option>
+                                    <option value="kaletiny">Kale Tiny</option>
+                                    <option value="kitten-v08">Kitten 0.8</option>
+                                    <option value="piper">Piper (bundled)</option>
+                                    <option value="kitten">Kitten 0.1 (legacy)</option>
+                                </optgroup>
+                                <optgroup label="Local voice cloning">
+                                    <option value="chatterbox">Chatterbox</option>
+                                    <option value="pocket">Pocket TTS</option>
+                                </optgroup>
+                                <optgroup label="Music and browser speech">
+                                    <option value="musicgen">MusicGen (local, non-commercial)</option>
+                                    <option value="browser">Browser Native</option>
+                                </optgroup>
+                                <optgroup label="Cloud providers (API key)">
+                                    <option value="elevenlabs">ElevenLabs</option>
+                                    <option value="openai">OpenAI</option>
+                                    <option value="google">Google Cloud</option>
+                                </optgroup>
                             </select>
                             <p id="engineDescription" class="api-key-hint" role="status"></p>
+                            <p id="supertonicTerms" class="api-key-hint" hidden>Disclose AI-generated speech. <a href="https://huggingface.co/supertone-oss-archive/supertonic-3/blob/aafc6e32416a594460b32413efc49d7fe4ce6d46/LICENSE" target="_blank" rel="noopener">Supertonic license</a></p>
                         </div>
 
                         <div class="form-group" id="apiKeySection" style="display:none">
@@ -1106,56 +1128,75 @@
                     </div>
                     <div class="voice-settings">
                         <div class="form-group">
+                            <label for="languageSelect">Language</label>
+                            <select id="languageSelect">
+                                <option value="en-US">English (US)</option>
+                                <option value="en-GB">English (UK)</option>
+                                <option value="af-ZA" data-local>Afrikaans</option>
+                                <option value="sq-AL" data-local>Albanian</option>
+                                <option value="ar-SA">Arabic</option>
+                                <option value="eu-ES" data-local>Basque</option>
+                                <option value="bn-BD" data-local>Bengali</option>
+                                <option value="bg-BG">Bulgarian</option>
+                                <option value="ca-ES" data-local>Catalan</option>
+                                <option value="zh-CN">Chinese (Simplified)</option>
+                                <option value="hr-HR">Croatian</option>
+                                <option value="cs-CZ">Czech</option>
+                                <option value="da-DK">Danish</option>
+                                <option value="nl-NL">Dutch</option>
+                                <option value="et-EE">Estonian</option>
+                                <option value="fi-FI">Finnish</option>
+                                <option value="fr-FR">French</option>
+                                <option value="de-DE">German</option>
+                                <option value="el-GR">Greek</option>
+                                <option value="gu-IN" data-local>Gujarati</option>
+                                <option value="hi-IN">Hindi</option>
+                                <option value="hu-HU">Hungarian</option>
+                                <option value="is-IS" data-local>Icelandic</option>
+                                <option value="id-ID">Indonesian</option>
+                                <option value="it-IT">Italian</option>
+                                <option value="ja-JP">Japanese</option>
+                                <option value="kn-IN" data-local>Kannada</option>
+                                <option value="ko-KR">Korean</option>
+                                <option value="lv-LV">Latvian</option>
+                                <option value="lt-LT">Lithuanian</option>
+                                <option value="mr-IN" data-local>Marathi</option>
+                                <option value="na" data-local>Mixed languages</option>
+                                <option value="ne-NP" data-local>Nepali</option>
+                                <option value="no-NO" data-local>Norwegian</option>
+                                <option value="fa-IR" data-local>Persian</option>
+                                <option value="pl-PL">Polish</option>
+                                <option value="pt-BR">Portuguese (Brazil)</option>
+                                <option value="ro-RO">Romanian</option>
+                                <option value="ru-RU">Russian</option>
+                                <option value="si-LK" data-local>Sinhala</option>
+                                <option value="sk-SK">Slovak</option>
+                                <option value="sl-SI">Slovenian</option>
+                                <option value="es-ES">Spanish</option>
+                                <option value="sw-KE" data-local>Swahili</option>
+                                <option value="sv-SE">Swedish</option>
+                                <option value="ta-IN" data-local>Tamil</option>
+                                <option value="te-IN" data-local>Telugu</option>
+                                <option value="tr-TR">Turkish</option>
+                                <option value="uk-UA">Ukrainian</option>
+                                <option value="ur-PK" data-local>Urdu</option>
+                                <option value="uz-UZ" data-local>Uzbek</option>
+                                <option value="vi-VN">Vietnamese</option>
+                                <option value="cy-GB" data-local>Welsh</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
                             <label for="voiceSelect">Voice</label>
                             <select id="voiceSelect">
                                 <option value="">Select a voice...</option>
                             </select>
                             <div id="kokoroVoiceHint" class="api-key-hint">28 voices plus eight blends. Blend names show the two voices mixed equally.</div>
                             <div id="voiceSamplesSection" hidden>
-                                <p class="api-key-hint">Hear a starter voice instantly. Selecting a sample chooses that voice; no model download is needed to listen.</p>
+                                <p class="api-key-hint">Preview and select a voice without downloading the model.</p>
                                 <div id="voiceSamples" class="text-tools" role="group" aria-label="Voice samples"></div>
                                 <button id="stopVoiceSample" class="secondary" hidden>Stop sample</button>
                                 <p id="voiceSampleStatus" class="api-key-hint" role="status"></p>
                             </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="languageSelect">Language</label>
-                            <select id="languageSelect">
-                                <option value="en-US">English (US)</option>
-                                <option value="en-GB">English (UK)</option>
-                                <option value="es-ES">Spanish</option>
-                                <option value="fr-FR">French</option>
-                                <option value="de-DE">German</option>
-                                <option value="it-IT">Italian</option>
-                                <option value="pt-BR">Portuguese (Brazil)</option>
-                                <option value="ru-RU">Russian</option>
-                                <option value="zh-CN">Chinese (Simplified)</option>
-                                <option value="ja-JP">Japanese</option>
-                                <option value="ko-KR">Korean</option>
-                                <option value="ar-SA">Arabic</option>
-                                <option value="bg-BG">Bulgarian</option>
-                                <option value="cs-CZ">Czech</option>
-                                <option value="da-DK">Danish</option>
-                                <option value="el-GR">Greek</option>
-                                <option value="et-EE">Estonian</option>
-                                <option value="fi-FI">Finnish</option>
-                                <option value="hi-IN">Hindi</option>
-                                <option value="hr-HR">Croatian</option>
-                                <option value="hu-HU">Hungarian</option>
-                                <option value="id-ID">Indonesian</option>
-                                <option value="lt-LT">Lithuanian</option>
-                                <option value="lv-LV">Latvian</option>
-                                <option value="nl-NL">Dutch</option>
-                                <option value="pl-PL">Polish</option>
-                                <option value="ro-RO">Romanian</option>
-                                <option value="sk-SK">Slovak</option>
-                                <option value="sl-SI">Slovenian</option>
-                                <option value="sv-SE">Swedish</option>
-                                <option value="tr-TR">Turkish</option>
-                                <option value="uk-UA">Ukrainian</option>
-                                <option value="vi-VN">Vietnamese</option>
-                            </select>
                         </div>
                     </div>
                     <div id="podcastSettings" class="voice-settings" hidden style="margin-bottom:1rem">
@@ -1206,7 +1247,7 @@
                                     <option value="fp32">Full 32-bit (~326 MB)</option>
                                     <option value="fp16">Half 16-bit (~163 MB)</option>
                                 </select>
-                                <div id="kokoroQualityHint" class="api-key-hint">Automatic uses full quality on GPU and compact on CPU.</div>
+                                <div id="kokoroQualityHint" class="api-key-hint">Automatic uses compact on CPU and selects 16-bit or 32-bit for your GPU.</div>
                             </div>
                             <div id="kittenModelGroup" hidden>
                                 <label for="kittenModel">Kitten model size</label>
@@ -1352,7 +1393,7 @@
               <h3 id="browser-assistant-title">Use this open tab with a browser assistant</h3>
               <ol>
                 <li>Fill <strong>Text Input</strong> with the narration. Use <strong>Upload file</strong> for a document, or <strong>Exit</strong> to leave document mode before making a short recording.</li>
-                <li>Open the <strong>Engine</strong> tab and select <strong>TTS Engine</strong>. Kokoro and Kitten 0.8 make downloadable local speech without an API key. In <strong>Voice</strong>, choose <strong>Voice</strong> and <strong>Language</strong>; <strong>Advanced</strong> contains speed and compute settings.</li>
+                <li>Open the <strong>Engine</strong> tab and select <strong>TTS Engine</strong>. Kokoro and Kitten TTS 2 make downloadable local speech without an API key. In <strong>Voice</strong>, choose your language and voice. Adjust speed and compute settings under <strong>Advanced</strong>.</li>
                 <li>Click <strong>Generate Speech</strong> (or <strong>Generate Episode</strong> for documents). Wait for <strong>Download Audio</strong> (or <strong>Download WAV</strong>) to become enabled. First use downloads the model; read the status for progress or errors.</li>
                 <li>Click the enabled download button and save the file through your browser's download controls. Save each recording before starting another or closing this tab.</li>
               </ol>
@@ -1440,7 +1481,7 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                 <a id="cnOpenCapture" class="btnlike secondary" href="#" target="_blank" rel="noopener" title="Microphone speech-to-text input">🎙️ Open Speech Input</a>
                 <a id="cnOpenManual" class="btnlike secondary" href="#" target="_blank" rel="noopener" title="Type to send text">⌨️ Open Manual Input</a>
             </div>
-        <div class="api-key-hint" style="margin-top:.5rem">Tip: configure engines and voices above; then click “Use current TTS settings”. Keys are embedded in the generated URL. Kitten 0.8, Supertonic, Chatterbox and Pocket TTS are available in this studio; choose an existing overlay engine for Caption.Ninja.</div>
+        <div class="api-key-hint" style="margin-top:.5rem">Choose a compatible engine and voice above, then click "Use current TTS settings". Generated links include any API keys.</div>
 
           </details>
         </div>
@@ -1618,16 +1659,16 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         }
 
         document.getElementById('cnFromTTS').onclick = function(){
-            if (document.getElementById('engineSelect').value === 'kokoro' && window.ttsApp.voiceLists.kokoro?.[document.getElementById('voiceSelect').value]?.blend) {
-                window.ttsApp.showStatus('Kokoro blends work in this studio and the CLI. Choose an original Kokoro voice for Caption.Ninja.', 'info');
+            if (document.getElementById('engineSelect').value === 'kokoro' && (!document.getElementById('languageSelect').value.startsWith('en') || window.ttsApp.voiceLists.kokoro?.[document.getElementById('voiceSelect').value]?.blend)) {
+                window.ttsApp.showStatus('Choose an original English Kokoro voice for Caption.Ninja.', 'info');
                 return;
             }
             if (document.getElementById('engineSelect').value === 'elevenlabs' && document.getElementById('elevenlabsModel').value === 'eleven_v4') {
                 window.ttsApp.showStatus('Eleven v4 is available in this studio. Choose Flash v2.5 or another existing model for Caption.Ninja.', 'info');
                 return;
             }
-            if (['kitten-v08', 'supertonic', 'pocket', 'musicgen', 'chatterbox'].includes(document.getElementById('engineSelect').value)) {
-                window.ttsApp.showStatus('For Caption.Ninja, choose Kokoro, Piper, eSpeak, legacy Kitten, browser speech or an API engine.', 'info');
+            if (!['kokoro', 'piper', 'espeak', 'kitten', 'browser', 'google', 'openai', 'elevenlabs'].includes(document.getElementById('engineSelect').value)) {
+                window.ttsApp.showStatus('For Caption.Ninja, choose English Kokoro, bundled Piper, eSpeak, legacy Kitten, browser speech or an API engine.', 'info');
                 return;
             }
             apply(paramsFromTTS());

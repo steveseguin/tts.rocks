@@ -274,5 +274,70 @@
       "bm_george": 0.5,
       "bm_fable": 0.5
     }
+  },
+  "ff_siwis": {
+    "name": "Siwis",
+    "language": "fr",
+    "gender": "Female"
+  },
+  "hf_alpha": {
+    "name": "Alpha",
+    "language": "hi",
+    "gender": "Female"
+  },
+  "hf_beta": {
+    "name": "Beta",
+    "language": "hi",
+    "gender": "Female"
+  },
+  "hm_omega": {
+    "name": "Omega",
+    "language": "hi",
+    "gender": "Male"
+  },
+  "hm_psi": {
+    "name": "Psi",
+    "language": "hi",
+    "gender": "Male"
+  },
+  "if_sara": {
+    "name": "Sara",
+    "language": "it",
+    "gender": "Female"
+  },
+  "im_nicola": {
+    "name": "Nicola",
+    "language": "it",
+    "gender": "Male"
+  },
+  "ef_dora": {
+    "name": "Dora",
+    "language": "es",
+    "gender": "Female"
+  },
+  "em_alex": {
+    "name": "Alex",
+    "language": "es",
+    "gender": "Male"
+  },
+  "em_santa": {
+    "name": "Santa",
+    "language": "es",
+    "gender": "Male"
+  },
+  "pf_dora": {
+    "name": "Dora",
+    "language": "pt-br",
+    "gender": "Female"
+  },
+  "pm_alex": {
+    "name": "Alex",
+    "language": "pt-br",
+    "gender": "Male"
+  },
+  "pm_santa": {
+    "name": "Santa",
+    "language": "pt-br",
+    "gender": "Male"
   }
 }

@@ -5,11 +5,11 @@ Turn text into speech in your browser. Choose local AI voices, clone a reference
 **[Open TTS.Rocks](https://tts.rocks/)**
 
 1. Enter text and choose an engine.
-2. Open **Voice** to choose a voice and language. Adjust speed and playback timing under **Advanced**.
+2. Open **Voice** to choose a language and voice. Adjust speed and playback timing under **Advanced**.
 3. Click **Generate Speech**. Local models download on first use and are cached when browser storage is available.
 4. Play, pause, seek, or download the recording.
 
-Use the shortcuts above the studio for **Voiceover**, **Read a document**, **Clone a voice**, or **Summarize**. In the Voice tab, **Hear** buttons play six prerecorded Kokoro and Kitten starter voices without downloading a model. Selecting a sample chooses that voice for your next recording.
+Use the shortcuts above the studio for **Voiceover**, **Read a document**, **Clone a voice**, or **Summarize**. In **Voice**, use **Hear** to preview a starter voice without downloading its model. This selects it for your next recording.
 
 ## Save projects and download files
 
@@ -21,7 +21,7 @@ Expand **Save & export** to set a recording filename or download a ZIP containin
 
 Choose a PDF, TXT, Markdown, Word (DOCX) or ODT file using **Upload file**. Review the extracted text, select voices, then click **Generate Episode**. Use **Single voice** for narration or **Alternate narrators** to share the reading. An existing **A:/B: script** can also use two voices. The document is read as written; edit or summarize it first if you want a shorter discussion.
 
-Files are read locally. Document mode supports up to 100,000 characters and 25 MB per file with Kokoro, Kitten 0.8, Supertonic or Chatterbox; Chatterbox uses one voice. Choose **Long text** for longer pasted scripts. For scanned PDFs, run OCR first; for older `.doc` files, export as DOCX or text. Review PDF reading order and any pages reported as missing text.
+Files are read locally. Document mode supports up to 100,000 characters and 25 MB per file. Try Kitten TTS 2 Mini for multilingual narration or Chatterbox for a single cloned voice. Choose **Long text** for longer pasted scripts. For scanned PDFs, run OCR first; for older `.doc` files, export as DOCX or text. Review PDF reading order and any pages reported as missing text.
 
 Download the complete WAV, captions (VTT), or individual sections. **Stop** keeps completed sections in the current tab; **Generate Episode** resumes if the text and voice settings are unchanged. Keep the tab open until downloads are saved. Add music to the exported episode in your audio or video editor.
 
@@ -35,13 +35,22 @@ Qwen3-0.6B uses Apache-2.0 and runs on your device with WebGPU. First use downlo
 
 | Engine | Runs in | Best fit |
 | --- | --- | --- |
-| Kokoro | Browser CPU or WebGPU | 28 US/British English voices plus eight blends; compact Q8 or full-quality FP32 |
+| Kokoro | Browser CPU or WebGPU | 41 voices in English, French, Hindi, Italian, Portuguese and Spanish, plus eight English blends |
+| Kitten TTS 2 Mini | Browser CPU or WebGPU | 113 voices across 15 languages, about 85 MB |
+| Kitten TTS 2 Pico | Browser CPU | Eight languages, about 10 MB per language |
+| Paradee | Browser CPU | One 8.5 MB model for English, French, Hindi and Spanish |
+| sanoTTS | Browser CPU | Small downloads per voice, including Heart Nano for English |
+| MeloTTS | Browser CPU or WebGPU | Japanese, Korean and Mandarin, about 171 MB per language |
+| Phonon 31M | Browser CPU | Streaming English speech with US, UK and character voices |
+| mesm-tts | Browser CPU | Ten streaming English voices |
+| Nano Edge | Browser CPU | Compact English model with 28 Kokoro voice choices |
+| Kale Nano / Tiny | Browser CPU | Ten English voices. Tiny adds contextual pronunciation |
 | Chatterbox | Browser CPU or WebGPU | Expressive English speech and reference-voice cloning; roughly 1.5 GB download |
 | Kitten 0.8 | Browser CPU | Eight English voices; Nano (25 MB), Micro (41 MB), or Mini (80 MB) |
 | Supertonic 3 | Browser CPU or WebGPU | Ten voices, 31 languages, adjustable generation steps |
 | Pocket TTS | Browser CPU | Built-in voices and local reference-voice cloning; six language bundles |
 | MusicGen Small | Browser CPU | Short instrumental clips; non-commercial model, roughly 660 MB download |
-| Piper | Browser CPU | Bundled US and British English voice models |
+| Piper | Browser CPU | Bundled US and UK English voices, plus 35 downloadable voices under **Piper language packs** |
 | eSpeak | Browser CPU | Lightweight multilingual synthesized speech |
 | Kitten 0.1 | Browser CPU | Original Kitten model and voices |
 | Browser Native | Browser/operating system | Immediate speech; no model download or audio export |
@@ -49,9 +58,9 @@ Qwen3-0.6B uses Apache-2.0 and runs on your device with WebGPU. First use downlo
 | OpenAI | Provider API | GPT-4o mini TTS with voice directions, TTS-1 and TTS-1 HD |
 | Google Cloud | Provider API | Standard, WaveNet, Neural2, Studio and available account voices |
 
-Kokoro's automatic mode uses FP32 on WebGPU and Q8 on CPU. Smaller models reduce downloads but are not necessarily faster on every GPU. Choose **CPU** if GPU initialization fails. Supertonic defaults to CPU in automatic mode. Sizes exclude runtime and voice files.
+Kokoro's automatic mode uses Q8 on CPU and selects FP16 or FP32 for your GPU. If the GPU fails during generation in automatic mode, the unfinished section retries on CPU. Supertonic defaults to CPU in automatic mode. Sizes exclude runtime and voice files.
 
-Kokoro blends combine the two named voices equally: for example, **Heart + Bella blend**. The original voices remain available. Kokoro model and voice assets use Apache-2.0; Chatterbox model and default reference use MIT.
+Kokoro blends such as **Heart + Bella blend** mix the two named voices equally. The original voices remain available. Kokoro model and voice assets use Apache-2.0; Chatterbox model and default reference use MIT.
 
 Choose **Chatterbox** for expression controls or to match a reference voice. It needs a desktop with room for the larger model; preparation and CPU generation can take several minutes. Try **WebGPU** for faster generation. Choose Subtle, Natural, Expressive or Dramatic under **Advanced > Expression**, and adjust playback speed in the player.
 
@@ -61,13 +70,13 @@ The display in **Advanced** reports the actual CPU or GPU after the model loads 
 
 During early playback, use the live pause/resume and volume controls. Generation continues while playback is paused. To remove a local engine's cached downloads, select it and use **Advanced > Clear downloads for this engine**; it downloads again on next use.
 
-In **Advanced**, choose **Mobile / low latency** for Kitten Nano and early playback, or **Quality narration** for Kokoro. **Advanced > Download / prepare model** loads supported models before recording. Keep the tab open to reuse the loaded model. **Check this device** reports WebGPU and FP16 availability; Advanced also offers lower-power and performance GPU preferences. The browser decides which hardware is available.
+In **Advanced**, choose **Mobile / low latency** for Kitten Nano and early playback, or **Quality narration** for Kokoro. **Advanced > Download / prepare model** loads the selected voice and warms up supported GPUs before recording. Keep the tab open to reuse the loaded model. **Check this device** reports WebGPU and FP16 availability; Advanced also offers lower-power and performance GPU preferences. The browser decides which hardware is available.
 
 ## Generate narration with an AI assistant
 
 Open **Use with an AI assistant** to copy Markdown instructions, your current voice settings, or JavaScript and CLI examples into your coding agent. Agents can navigate the labelled controls or call `window.ttsRocks` inside the page.
 
-The [CLI helper](tts-rocks.mjs) uses headless Chromium to save WAV audio, VTT captions and JSON timing metadata, including named batches for video narration. Use the live website or a local copy with `--local`. Kokoro, Kitten 0.8, Supertonic and Chatterbox support direct calls. See the [automation guide](automation.md#run-locally-from-a-clone-or-zip) for Windows, macOS and Linux setup.
+The [CLI helper](tts-rocks.mjs) uses headless Chromium to save WAV audio, VTT captions and JSON timing metadata, including named batches for video narration. Use the live website or a local copy with `--local`. Run `node tts-rocks.mjs --local --voices --engine kittenmini` to find a voice ID. See the [automation guide](automation.md#run-locally-from-a-clone-or-zip) for Windows, macOS and Linux setup.
 
 ## Clone a voice locally
 
@@ -79,7 +88,7 @@ The same reference is reused for subsequent recordings. **Clear reference** remo
 
 ## Make a two-speaker podcast
 
-Choose **Two speakers (A:/B:)** under Text Input and use Kokoro, Kitten 0.8 or Supertonic. Select Speaker A in the main Voice selector and Speaker B in the podcast controls. Write each turn with a label:
+Choose **Two speakers (A:/B:)** under Text Input. Use Kokoro, Kitten 2 Mini or Pico, Kitten 0.8, Supertonic, Paradee, Phonon, Nano Edge or either Kale model. Select Speaker A in the main Voice selector and Speaker B in the podcast controls. Write each turn with a label:
 
 ```text
 A: Welcome to our show. What are we talking about today?
@@ -121,7 +130,7 @@ cd tts.rocks
 node local-server.mjs
 ```
 
-Open `http://127.0.0.1:8844/`. The server listens only on this computer; stop it with Ctrl+C. Use `--port 8845` to choose another port. You can also serve the folder with your own HTTPS or localhost server. Use a current browser with WebAssembly and Web Workers. WebGPU requires a compatible browser, graphics driver and secure context. Models are fetched from Hugging Face, and the neural WASM runtime from jsDelivr. Local synthesis keeps your text and reference audio on your device; the source ZIP does not bundle model weights or guarantee offline use.
+Open `http://127.0.0.1:8844/`. The server listens only on this computer; stop it with Ctrl+C. Use `--port 8845` to choose another port. You can also serve the folder with your own HTTPS or localhost server. Use a current browser with WebAssembly and Web Workers. WebGPU requires a compatible browser, graphics driver and secure context. Models download from Hugging Face. Some engines also load runtime files from jsDelivr. Arabic sanoTTS downloads pronunciation data from GitHub. Local synthesis keeps your text and reference audio on your device; the source ZIP does not bundle model weights or guarantee offline use.
 
 For command-line generation, run `npm run setup:cli` once in the extracted folder, create `narration.txt`, then run:
 
@@ -146,7 +155,7 @@ The build writes a static site to `build/`, including the standalone TTS library
 
 ## Caption.Ninja and embedding
 
-Expand **Use with Caption.Ninja** to create speech-input, manual-input and output links for one room. Kokoro, Piper, eSpeak, legacy Kitten, browser speech and cloud engines can be passed to existing overlays. Kitten 0.8, Supertonic and Pocket are studio options. Generated cloud-provider links include API keys: share them only with trusted recipients.
+Expand **Use with Caption.Ninja** to create speech-input, manual-input and output links for one room. For existing overlays, use an original English Kokoro voice, bundled Piper, eSpeak, legacy Kitten, browser speech or a cloud engine. Generated cloud-provider links include API keys: share them only with trusted recipients.
 
 For a simple browser-speech integration:
 
@@ -166,10 +175,9 @@ These projects offer native runtimes, hosted demos or community browser ports. U
 - [Chatterbox](https://github.com/resemble-ai/chatterbox): Nano, Turbo and multilingual models, cloning and expressive speech. [Community ONNX exports](https://huggingface.co/onnx-community/chatterbox-ONNX) offer a separate browser integration path.
 - [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS): multilingual cloning, custom voices and voice design, with native model runtimes.
 - [NeuTTS](https://github.com/neuphonic/neutts): Air and Nano cloning models, plus 2E expression controls. Choose the appropriate language, codec and model license.
-- [KittenTTS 2](https://github.com/KittenML/KittenTTS): a separate speech-language model with cloning and expression controls. Its native runtime differs from the lightweight Kitten 0.8 ONNX models used here.
 
 ## Licenses and support
 
-TTS.Rocks application code is MIT-licensed. Third-party code, model weights and voice assets retain their own licenses. Supertonic 3 weights use BigScience Open RAIL-M; Pocket model/voice assets have separate attribution requirements. See [neural component notices](thirdparty/neural/NOTICE) and each bundled library's license before redistributing assets.
+TTS.Rocks application code is MIT-licensed. Third-party code, model weights and voice assets retain their own licenses. Disclose AI-generated speech when using Supertonic 3 under BigScience Open RAIL-M. Check the selected Piper or Pocket voice for its attribution terms. See [neural component notices](thirdparty/neural/NOTICE) and each bundled library's license before redistributing assets.
 
 [Report an issue](https://github.com/steveseguin/tts.rocks/issues). Created by [Steve Seguin](https://github.com/steveseguin).

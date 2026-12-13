@@ -1,5 +1,6 @@
 // Enhanced TTS application with multiple engines and Chrome AI integration
 import { StreamPlayer } from './stream-player.js';
+import { compactVoices, compactList, supertonicLanguages, narrationEngines, gpuEngines, fixedSpeed, supportsDialogue } from './speech-models.js';
 import { NeuralClient } from './neural-client.js';
 import { chunksToWav } from './audio-utils.js';
 import { clearModelCache } from './model-assets.js';
@@ -419,7 +420,16 @@ class TTSApp {
     populateKokoroVoices() {
         const voices = this.voiceLists.kokoro;
         if (!voices || this.currentEngine !== 'kokoro') return;
-        this.setVoices(Object.entries(voices).map(([id, voice]) => [id, `${voice.name} (${voice.language}, ${voice.gender})`]), 'af_aoede');
+        const lang = this.languageSelect.value.split('-')[0];
+        const choices = Object.entries(voices).filter(([, voice]) => voice.language.split('-')[0] === lang);
+        this.setVoices(choices.map(([id, voice]) => [id, `${voice.name} (${voice.language}, ${voice.gender})`]), 'af_aoede');
+    }
+
+    populateCompactVoices() {
+        const lang = this.languageSelect.value.split('-')[0];
+        const voices = compactList(this.currentEngine).filter(voice => voice.language === lang);
+        const labeled = ['kittenpico', 'kittenmini', 'paradee', 'sano'].includes(this.currentEngine);
+        this.setVoices(voices.map(({ id, name }) => [id, labeled ? name.replace(/^[A-Za-z ]+ - /, '') : name]));
     }
 
     setVoices(voices, fallback) {
@@ -449,7 +459,7 @@ class TTSApp {
         this.updateStudioControls();
         this.computeMode = null;
         this.voiceSelect.replaceChildren();
-        const local = ['kokoro', 'kitten-v08', 'supertonic', 'chatterbox'].includes(engine);
+        const local = narrationEngines.includes(engine);
         document.getElementById('engineSettings').classList.toggle('has-local-model', local);
         this.apiKeySection.style.display = ['elevenlabs', 'openai', 'google'].includes(engine) ? 'block' : 'none';
         for (const id of ['stabilityGroup', 'similarityGroup']) document.getElementById(id).style.display = engine === 'elevenlabs' ? 'block' : 'none';
@@ -459,28 +469,41 @@ class TTSApp {
         document.getElementById('supertonicStepsGroup').hidden = engine !== 'supertonic';
         document.getElementById('cloneSettings').hidden = !['pocket', 'chatterbox'].includes(engine);
         document.getElementById('chatterboxSettings').hidden = engine !== 'chatterbox';
-        document.getElementById('kokoroVoiceHint').hidden = engine !== 'kokoro';
         document.getElementById('musicSettings').hidden = engine !== 'musicgen';
         this.voiceSelect.disabled = engine === 'musicgen';
         this.languageSelect.disabled = engine === 'musicgen';
         document.getElementById('sentencePauseGroup').hidden = !local;
         document.getElementById('streamingGroup').hidden = this.documents?.active || !(local || engine === 'pocket');
         document.getElementById('modelStorageGroup').hidden = !(local || engine === 'pocket' || engine === 'musicgen');
-        document.getElementById('computeSelect').disabled = engine === 'kitten-v08';
+        const compute = document.getElementById('computeSelect');
+        compute.disabled = !gpuEngines.includes(engine);
+        compute.parentElement.hidden = compute.disabled;
         this.pitchSlider.disabled = !['browser', 'espeak', 'google'].includes(engine);
-        this.speedSlider.disabled = ['pocket', 'musicgen', 'chatterbox'].includes(engine);
+        this.speedSlider.disabled = fixedSpeed.includes(engine);
+        this.speedSlider.closest('.form-group').hidden = ['sano', 'phonon'].includes(engine);
         this.updateLanguageOptions();
         document.getElementById('refreshVoices').hidden = !['elevenlabs', 'google'].includes(engine);
         this.apiKeyInput.value = this.sessionKeys[engine] ?? this.readStorage(`tts_${engine}_key`) ?? '';
         const descriptions = {
-            kokoro: '36 English voices and blends. Downloads once, runs locally.',
+            kokoro: 'Six languages. Choose from 41 voices and eight English blends.',
+            kittenmini: '15 languages. About 85 MB. WebGPU recommended.',
+            kittenpico: 'Eight languages. About 10 MB per language.',
+            paradee: 'English, French, Hindi and Spanish share one 8.5 MB model.',
+            sano: 'Small voice downloads. Try Heart Nano for English.',
+            melo: 'Japanese, Korean and Mandarin. About 171 MB per language. Use kana for unfamiliar Japanese names.',
+            'piper-multi': 'Choose a language in Voice. Each voice downloads separately.',
+            phonon: 'US, UK and character voices with streaming playback.',
+            mesm: 'Ten English voices with streaming playback.',
+            nanoedge: 'US and UK voices with a small CPU model.',
+            kale: 'Ten English voices, from newsreaders to storytellers.',
+            kaletiny: 'English with contextual pronunciation. About 88 MB.',
             chatterbox: 'Expressive English and voice cloning. Local, about 1.5 GB download.',
             'kitten-v08': 'Eight English voices. Local CPU models from 25 MB.',
             supertonic: '31 languages, ten voices. Local, about 400 MB download.',
             pocket: 'Local voice cloning. English: about 125 MB, plus 21 MB for cloning.',
             musicgen: 'Describe the music in Text Input and choose a clip length.',
             kitten: 'Original compact English model. Kitten 0.8 offers newer voices and model sizes.',
-            piper: 'Local English voices, downloaded from the bundled voice library.',
+            piper: 'Bundled US and UK English voices.',
             espeak: 'Small multilingual speech synthesizer. Runs locally.',
             browser: 'Uses voices installed in your browser or operating system. Audio download is unavailable.',
             elevenlabs: 'Sends text to ElevenLabs using your API key.',
@@ -488,6 +511,7 @@ class TTSApp {
             google: 'Sends text to Google Cloud using your API key.'
         };
         document.getElementById('engineDescription').textContent = descriptions[engine] || '';
+        document.getElementById('supertonicTerms').hidden = engine !== 'supertonic';
         try {
             switch (engine) {
                 case 'kokoro':
@@ -506,6 +530,7 @@ class TTSApp {
                 case 'elevenlabs': this.populateElevenLabsVoices(); break;
                 case 'openai': this.populateOpenAIVoices(); break;
                 case 'google': this.populateGoogleVoices(); break;
+                default: if (Object.hasOwn(compactVoices, engine)) this.populateCompactVoices();
             }
         } catch (error) {
             if (this.currentEngine === engine && error.name !== 'AbortError') this.showStatus(error.message, 'error');
@@ -545,8 +570,8 @@ class TTSApp {
             ? 'Alternate paragraphs between two voices. Separate paragraphs with a blank line.'
             : 'Use A: and B: labels. Choose both voices in the Voice tab.';
         this.voiceSelect.labels[0].textContent = dialogue ? 'Speaker A' : 'Voice';
-        document.getElementById('gpuPreferenceGroup').hidden = !['kokoro', 'supertonic', 'chatterbox'].includes(this.currentEngine);
-        document.getElementById('prepareModel').hidden = !['kokoro', 'kitten-v08', 'supertonic', 'musicgen', 'chatterbox'].includes(this.currentEngine);
+        document.getElementById('gpuPreferenceGroup').hidden = !gpuEngines.includes(this.currentEngine);
+        document.getElementById('prepareModel').hidden = !(narrationEngines.includes(this.currentEngine) || this.currentEngine === 'musicgen');
         document.getElementById('prepareHint').hidden = document.getElementById('prepareModel').hidden;
         document.getElementById('deliverySettings').hidden = this.currentEngine !== 'openai';
         this.syncPodcastVoices();
@@ -563,7 +588,8 @@ class TTSApp {
 
     neuralOptions(text, streaming = false) {
         return { engine: this.currentEngine, text, stream: streaming, voice: this.voiceSelect.value, language: this.languageSelect.value,
-            speed: this.currentEngine === 'chatterbox' ? 1 : Number(this.speedSlider.value), device: document.getElementById('computeSelect').value,
+            speed: fixedSpeed.includes(this.currentEngine) ? 1 : Number(this.speedSlider.value),
+            device: gpuEngines.includes(this.currentEngine) ? document.getElementById('computeSelect').value : 'wasm',
             ...(this.currentEngine === 'chatterbox' ? { exaggeration: Number(document.getElementById('chatterboxExaggeration').value) } : {}),
             powerPreference: document.getElementById('gpuPreference').value,
             chunkSize: Number(document.getElementById('chunkSize').value),
@@ -572,7 +598,7 @@ class TTSApp {
     }
 
     async prepareModel() {
-        if (this.isGenerating || this.clearingDownloads || this.localText?.busy || !['kokoro', 'kitten-v08', 'supertonic', 'musicgen', 'chatterbox'].includes(this.currentEngine)) return;
+        if (this.isGenerating || this.clearingDownloads || this.localText?.busy || !(narrationEngines.includes(this.currentEngine) || this.currentEngine === 'musicgen')) return;
         this.stopGeneration();
         const id = ++this.generationId;
         this.isGenerating = true;
@@ -586,7 +612,10 @@ class TTSApp {
                     if (progress.message) this.showInlineProgress(progress.message);
                 }
             });
-            if (id === this.generationId) this.showStatus(`Model ready (${result.device === 'webgpu' ? 'WebGPU' : 'CPU'}, ${result.dtype}). Your next recording can start without loading the model again.`, 'success');
+            if (id === this.generationId) {
+                this.updateGenerationMetrics(result);
+                this.showStatus(`Model ready (${result.device === 'webgpu' ? 'WebGPU' : 'CPU'}, ${result.dtype}). Keep this tab open to reuse it.`, 'success');
+            }
         } catch (error) {
             if (id === this.generationId && error.name !== 'AbortError') this.showStatus(error.message, 'error');
         } finally {
@@ -618,7 +647,7 @@ class TTSApp {
         try {
             const adapter = navigator.gpu && await navigator.gpu.requestAdapter(preference === 'default' ? {} : { powerPreference: preference });
             const gpu = adapter ? `WebGPU available${adapter.info?.vendor ? ` (${adapter.info.vendor})` : ''}; FP16 ${adapter.features.has('shader-f16') ? 'supported' : 'unavailable'}` : 'WebGPU unavailable; use CPU';
-            output.textContent = `${gpu}. ${navigator.deviceMemory ? `Approximate device memory: ${navigator.deviceMemory} GB. ` : ''}For a small download, use Kitten Nano. Keep this tab in the foreground while generating.`;
+            output.textContent = `${gpu}. ${navigator.deviceMemory ? `Approximate device memory: ${navigator.deviceMemory} GB. ` : ''}For a small download, try Kitten 2 Pico or sanoTTS. Keep this tab in the foreground while generating.`;
         } catch (_) { output.textContent = 'GPU access could not be checked. CPU engines remain available.'; }
     }
 
@@ -905,14 +934,31 @@ class TTSApp {
 
     updateLanguageOptions() {
         const engine = this.currentEngine;
-        const supported = ['kokoro', 'kitten', 'kitten-v08', 'piper', 'chatterbox'].includes(engine) ? ['en'] : engine === 'pocket' ? ['en','fr','de','it','pt','es'] : engine === 'supertonic' ? ['en','ko','ja','ar','bg','cs','da','de','el','es','et','fi','fr','hi','hr','hu','id','it','lt','lv','nl','pl','pt','ro','ru','sk','sl','sv','tr','uk','vi'] : null;
-        for (const option of this.languageSelect.options) option.disabled = Boolean(supported && !supported.includes(option.value.split('-')[0]));
-        if (this.languageSelect.selectedOptions[0]?.disabled) this.languageSelect.value = 'en-US';
+        let supported;
+        if (Object.hasOwn(compactVoices, engine)) supported = compactList(engine).map(voice => voice.language);
+        else if (engine === 'kokoro') supported = ['en', 'es', 'fr', 'hi', 'it', 'pt'];
+        else if (engine === 'supertonic') supported = supertonicLanguages;
+        else if (engine === 'pocket') supported = ['en', 'fr', 'de', 'it', 'pt', 'es'];
+        else if (['kitten', 'kitten-v08', 'piper', 'chatterbox'].includes(engine)) supported = ['en'];
+        const options = Array.from(this.languageSelect.options);
+        for (const option of options) {
+            const lang = option.value.split('-')[0];
+            if (lang === 'pt') option.textContent = engine === 'piper-multi' ? 'Portuguese' : 'Portuguese (Brazil)';
+            option.disabled = supported ? !supported.includes(lang) : option.hasAttribute('data-local');
+            option.hidden = option.disabled;
+        }
+        if (!this.languageSelect.value || this.languageSelect.selectedOptions[0]?.disabled) {
+            const first = supported?.[0] || 'en';
+            this.languageSelect.value = options.find(option => option.value.split('-')[0] === first)?.value || 'en-US';
+        }
+        document.getElementById('kokoroVoiceHint').hidden = engine !== 'kokoro' || !this.languageSelect.value.startsWith('en');
     }
 
     onLanguageChange() {
         this.updateLanguageOptions();
-        if (['kokoro', 'kitten-v08', 'supertonic', 'chatterbox'].includes(this.currentEngine)) {
+        if (narrationEngines.includes(this.currentEngine)) {
+            if (this.currentEngine === 'kokoro') this.populateKokoroVoices();
+            if (Object.hasOwn(compactVoices, this.currentEngine)) this.populateCompactVoices();
             const saved = this.savedVoice();
             if (Array.from(this.voiceSelect.options).some(option => option.value === saved)) this.voiceSelect.value = saved;
             this.syncPodcastVoices();
@@ -938,9 +984,9 @@ class TTSApp {
         const display = document.getElementById('computeModeDisplay');
         const engine = this.currentEngine;
         const device = document.getElementById('computeSelect').value;
-        display.textContent = this.computeMode || (['kokoro', 'supertonic', 'chatterbox'].includes(engine)
+        display.textContent = this.computeMode || (gpuEngines.includes(engine)
             ? (device === 'auto' ? (engine === 'supertonic' ? 'Automatic uses CPU for Supertonic. Select WebGPU to use a compatible GPU.' : 'Automatic: actual CPU or GPU shown when the model is ready.') : device === 'webgpu' ? 'GPU requested: waiting for the model to load.' : 'CPU selected: waiting for the model to load.')
-            : ['kitten-v08', 'kitten', 'piper', 'espeak', 'pocket', 'musicgen'].includes(engine) ? 'CPU only for this engine in TTS.Rocks. Choose Kokoro, Supertonic or Chatterbox for WebGPU.'
+            : narrationEngines.includes(engine) || ['kitten', 'piper', 'espeak', 'pocket', 'musicgen'].includes(engine) ? 'This engine runs on CPU.'
             : engine === 'browser' ? 'Browser / operating system voice' : 'Cloud provider (remote processing)');
     }
 
@@ -956,7 +1002,7 @@ class TTSApp {
     }
 
     updateStreamingControls() {
-        document.getElementById('streamingGroup').hidden = this.documents?.active || !['kokoro', 'kitten-v08', 'supertonic', 'chatterbox', 'pocket'].includes(this.currentEngine);
+        document.getElementById('streamingGroup').hidden = this.documents?.active || !(narrationEngines.includes(this.currentEngine) || this.currentEngine === 'pocket');
         const music = document.getElementById('scriptMode').value === 'dialogue' && this.backgroundMusic;
         document.getElementById('streamSpeech').disabled = !this.audioPlaybackSupported || Boolean(music);
         document.getElementById('streamingHint').textContent = !this.audioPlaybackSupported ? 'This browser supports downloads only.' : music
@@ -1020,7 +1066,7 @@ class TTSApp {
         const id = ++this.generationId;
         let turns;
         if (document.getElementById('scriptMode').value === 'dialogue') {
-            if (!['kokoro', 'kitten-v08', 'supertonic'].includes(engine)) { this.showStatus('Choose Kokoro, Kitten 0.8 or Supertonic for a two-speaker podcast.', 'error'); return; }
+            if (!supportsDialogue(engine)) { this.showStatus('For two speakers, choose a model with multiple voices such as Kitten 2 Mini or Kokoro.', 'error'); return; }
             try {
                 turns = parseDialogue(text).map(turn => ({ ...turn, voice: turn.speaker === 'A' ? this.voiceSelect.value : document.getElementById('secondVoice').value }));
             } catch (error) { this.showStatus(error.message, 'error'); return; }
@@ -1039,7 +1085,7 @@ class TTSApp {
         this.requestController = new AbortController();
         const music = turns && this.backgroundMusic;
         const mixOptions = { volume: Number(document.getElementById('musicVolume').value), intro: Number(document.getElementById('musicIntro').value), outro: Number(document.getElementById('musicOutro').value), signal: this.requestController.signal };
-        const streaming = !music && this.audioPlaybackSupported && ['kokoro', 'kitten-v08', 'supertonic', 'pocket', 'chatterbox'].includes(engine) && document.getElementById('streamSpeech').value === 'on';
+        const streaming = !music && this.audioPlaybackSupported && (narrationEngines.includes(engine) || engine === 'pocket') && document.getElementById('streamSpeech').value === 'on';
         const neuralOptions = { ...this.neuralOptions(text, streaming), turns, includeCues: true, turnPauseMs: Number(document.getElementById('turnPause').value) };
         const requestedAt = performance.now();
         this.computeMode = null;
@@ -1064,7 +1110,7 @@ class TTSApp {
                 neuralOptions.reference = await chatterboxReference(document.getElementById('referenceAudio').files[0], this.requestController.signal);
                 if (id !== this.generationId) return;
             }
-            if (['kokoro', 'kitten-v08', 'supertonic', 'musicgen', 'chatterbox'].includes(engine)) {
+            if (narrationEngines.includes(engine) || engine === 'musicgen') {
                 const result = await this.neural.request('generate', neuralOptions, progress => {
                     if (id !== this.generationId) return;
                     if (progress.duration > 0) firstAudioAt ??= performance.now();
@@ -1235,7 +1281,7 @@ class TTSApp {
     async clearDownloads() {
         if (this.clearingDownloads || this.localText?.busy) return;
         const engine = this.currentEngine;
-        if (!['kokoro', 'kitten-v08', 'supertonic', 'pocket', 'musicgen', 'chatterbox'].includes(engine)) return;
+        if (!narrationEngines.includes(engine) && !['pocket', 'musicgen'].includes(engine)) return;
         this.stopGeneration();
         if (engine === 'pocket') this.clearReferenceVoice();
         else this.neural.cancel();
@@ -1388,7 +1434,7 @@ class TTSApp {
         ++this.generationId;
         if (this.requestController) this.requestController.abort();
         if (wasGenerating) {
-            this.neural.cancel();
+            this.neural.stop();
             if (this.pocket) { this.pocket.destroy(); this.pocket = null; }
         }
         this.isGenerating = false;

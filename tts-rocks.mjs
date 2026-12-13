@@ -21,15 +21,18 @@ From a cloned or extracted repository: npm run setup:cli
 Then use --local to serve that copy automatically, or npm start for browser use.
 
 Options:
-  --engine kokoro|kitten-v08|supertonic|chatterbox   Default: kokoro
+  --engine ID                          Default: kokoro. Also kittenmini, kittenpico,
+                                       kitten-v08, supertonic, chatterbox, melo,
+                                       paradee, sano, mesm, phonon, nanoedge,
+                                       kale, kaletiny, piper-multi
   --reference PATH                     Local recording for Chatterbox cloning
   --exaggeration NUMBER                Chatterbox expression, 0 to 1.5
   --voice ID                           See --voices
   --speed NUMBER                       0.5 to 2
-  --language CODE                      Default: en-US
+  --language CODE                      Defaults to the selected voice language
   --device wasm|auto|webgpu             Default: wasm (CPU)
   --quality q8|auto|fp32|fp16           Kokoro quality; default q8
-  --model nano|micro|mini               Kitten size; default nano
+  --model nano|micro|mini               Kitten 0.8 size; default nano
   --site URL                           Default: https://tts.rocks/
   --local                              Serve this repository for this job
   --port NUMBER                        Local port; default 8844 (with --local)
@@ -125,7 +128,7 @@ try {
         try { playwright = createRequire(join(process.cwd(), 'package.json'))('playwright'); }
         catch (_) { throw new Error('Install browser automation first: npm install --no-save playwright ; then npx playwright install chromium. No TTS package is needed.'); }
     }
-    const needsGPU = jobs.some(job => ['kokoro', 'supertonic', 'chatterbox'].includes(job.options.engine || 'kokoro') && ['auto', 'webgpu'].includes(job.options.device));
+    const needsGPU = jobs.some(job => ['kokoro', 'supertonic', 'chatterbox', 'kittenmini', 'melo'].includes(job.options.engine || 'kokoro') && ['auto', 'webgpu'].includes(job.options.device));
     if (args.local) {
         let startLocalServer;
         try { ({ startLocalServer } = await import('./local-server.mjs')); }
