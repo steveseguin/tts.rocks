@@ -117,7 +117,9 @@ MusicGen uses **CC BY-NC 4.0 (non-commercial)** model weights. Review the [model
 
 ## Cloud voices and translation
 
-For ElevenLabs, OpenAI or Google Cloud, enter your own API key. Requests go directly from your browser to that provider. Keys are saved in this browser's local storage; do not use a shared browser profile for private keys. Provider charges and account limits apply.
+For ElevenLabs, OpenAI Speech or Google Cloud, enter your own API key. Requests go directly from your browser to that provider. Keys are saved in this browser's local storage. Use a private browser profile. Provider charges and account limits apply.
+
+[OpenAI retires TTS-1, TTS-1 HD and GPT-4o mini TTS on January 6, 2027](https://developers.openai.com/api/docs/deprecations). For key-free speech, select **Kokoro** or **Kitten 0.8**. For overlays, set `ttsprovider=kokoro` and remove the OpenAI parameters. Hosts with a session provider can [enable Realtime](#openai-realtime-for-embeds).
 
 **Load my available voices** retrieves current ElevenLabs or Google voices, including voices available to your account. For GPT-4o mini TTS, add a direction such as "warm, calm narration" in the Voice tab. Older OpenAI models use their own supported voice list.
 
@@ -176,6 +178,28 @@ For a simple browser-speech integration:
 ```
 
 The `tts.js` library and the studio UI are separate entry points. Embed the complete studio with an iframe when you need its model controls, cloning and waveform player.
+
+### OpenAI Realtime for embeds
+
+To keep using OpenAI with saved Speech presets or overlay links, have your server issue a [short-lived Realtime client secret](https://developers.openai.com/api/docs/guides/realtime-websocket) for `gpt-realtime-2.1-mini`. Keep the standard API key on your server. Connect the page to your own session provider after the library loads and before configuring the overlay.
+
+```js
+import { createRealtimeSpeechProvider } from './realtime-socket.mjs';
+
+const provider = createRealtimeSpeechProvider(async ({ model, signal }) => {
+    const response = await fetch('/speech-session', {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model })
+    });
+    if (!response.ok) throw new Error('Could not start speech');
+    return response.json(); // The fresh client secret with value and expires_at
+});
+window.TTS.openAIRealtimePort = provider; // Overlay
+if (window.ttsApp) window.ttsApp.openAIRealtimePort = provider; // Studio
+```
+
+Install the provider on each page that plays speech. The example `/speech-session` route belongs to your server. The static site does not include it. Realtime replaces official OpenAI Speech requests for the three models above and the March and December 2025 GPT-4o mini TTS snapshots. It keeps custom Speech endpoints on HTTP. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad. Speed is limited to 1.5x. Studio exports a 24 kHz mono WAV with one caption for the passage.
 
 ## More voice model projects
 

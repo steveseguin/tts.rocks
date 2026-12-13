@@ -275,8 +275,13 @@ TTS.checkKokoroAcceleration = function() {
  */
 TTS.finishedAudio = function(e) {
     TTS.premiumQueueActive = false;
-    if (TTS.premiumQueueTTS.length) {
-        TTS.speak(TTS.premiumQueueTTS.shift()); // play next
+    while (TTS.premiumQueueTTS.length) {
+        const next = TTS.premiumQueueTTS.shift();
+        // Older embeds can still enqueue ordinary messages as strings.
+        const explicit = typeof next !== 'string' && next.allow;
+        if (TTS.disableTTS || (!TTS.speech && !explicit)) continue;
+        TTS.speak(typeof next === 'string' ? next : next.text, explicit);
+        break;
     }
 };
 
@@ -566,7 +571,8 @@ TTS.configure = function(urlParams) {
         } else if (TTS.TTSProvider === "speechify" && !TTS.SpeechifyAPIKey) {
             console.warn("Speechify selected but no API key provided. Falling back to system TTS.");
             TTS.TTSProvider = "system";
-        } else if (TTS.TTSProvider === "openai" && !TTS.OpenAIAPIKey) {
+        } else if (TTS.TTSProvider === "openai" && !TTS.OpenAIAPIKey &&
+            TTS.openAISpeechRoute(urlParams.get("openaiendpoint"), urlParams.get("openaimodel") || "tts-1", TTS.openAIRealtimePort) === "http") {
             console.warn("OpenAI selected but no API key provided. Falling back to system TTS.");
             TTS.TTSProvider = "system";
         }
@@ -989,14 +995,14 @@ TTS.speak = function(text, allow = false) {
 			if (!TTS.premiumQueueActive) {
 				TTS.piperTTS(text);
 			} else {
-				TTS.premiumQueueTTS.push(text);
+				TTS.premiumQueueTTS.push({ text, allow });
 			}
 			return;
 		case "espeak":
 			if (!TTS.premiumQueueActive) {
 				TTS.espeakTTS(text);
 			} else {
-				TTS.premiumQueueTTS.push(text);
+				TTS.premiumQueueTTS.push({ text, allow });
 			}
 			return;
 		case "kitten":
@@ -1007,14 +1013,14 @@ TTS.speak = function(text, allow = false) {
 					TTS.finishedAudio();
 				});
 			} else {
-				TTS.premiumQueueTTS.push(text);
+				TTS.premiumQueueTTS.push({ text, allow });
 			}
 			return;
 		case "kokoro":
 			if (!TTS.premiumQueueActive) {
 				TTS.kokoroTTS(text);
 			} else {
-				TTS.premiumQueueTTS.push(text);
+				TTS.premiumQueueTTS.push({ text, allow });
 			}
 			return;
 		case "google":
@@ -1022,7 +1028,7 @@ TTS.speak = function(text, allow = false) {
 				if (!TTS.premiumQueueActive) {
 					TTS.googleTTS(text);
 				} else {
-					TTS.premiumQueueTTS.push(text);
+					TTS.premiumQueueTTS.push({ text, allow });
 				}
 				return;
 			}
@@ -1032,7 +1038,7 @@ TTS.speak = function(text, allow = false) {
 				if (!TTS.premiumQueueActive) {
 					TTS.ElevenLabsTTS(text);
 				} else {
-					TTS.premiumQueueTTS.push(text);
+					TTS.premiumQueueTTS.push({ text, allow });
 				}
 				return;
 			}
@@ -1042,17 +1048,17 @@ TTS.speak = function(text, allow = false) {
 				if (!TTS.premiumQueueActive) {
 					TTS.SpeechifyTTS(text);
 				} else {
-					TTS.premiumQueueTTS.push(text);
+					TTS.premiumQueueTTS.push({ text, allow });
 				}
 				return;
 			}
 			return; // Change from break to return
 		case "openai":
-			if (TTS.OpenAIAPIKey) {
+			if (TTS.OpenAIAPIKey || TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort) !== "http") {
 				if (!TTS.premiumQueueActive) {
 					TTS.openAITTS(text);
 				} else {
-					TTS.premiumQueueTTS.push(text);
+					TTS.premiumQueueTTS.push({ text, allow });
 				}
 				return;
 			}
@@ -1136,6 +1142,11 @@ TTS.speak = function(text, allow = false) {
  * Clear the TTS queue without stopping
  */
 TTS.clearQueue = function() {
+    if (TTS.openAIRequest) {
+        TTS.premiumQueueTTS = [];
+        TTS.cancelOpenAISpeech();
+        return;
+    }
     // clear but don't stop tts
     if (window.speechSynthesis && (window.speechSynthesis.pending || window.speechSynthesis.speaking)) {
         window.speechSynthesis.cancel();
@@ -1155,6 +1166,11 @@ TTS.clearQueue = function() {
  * Skip the currently playing TTS message and play the next one in queue
  */
 TTS.skipCurrent = function() {
+    if (TTS.openAIRequest) {
+        TTS.cancelOpenAISpeech();
+        TTS.finishedAudio();
+        return;
+    }
     if (window.speechSynthesis && window.speechSynthesis.speaking) {
         // For system TTS
         window.speechSynthesis.cancel();
@@ -1177,7 +1193,10 @@ TTS.skipCurrent = function() {
 TTS.toggle = function() {
     var ele = document.getElementById("tts");
 
-    if (window.speechSynthesis && (window.speechSynthesis.pending || window.speechSynthesis.speaking)) {
+    if (TTS.openAIRequest) {
+        TTS.speech = false;
+        TTS.clearQueue();
+    } else if (window.speechSynthesis && (window.speechSynthesis.pending || window.speechSynthesis.speaking)) {
         // clear and stop tts
         TTS.speech = false;
         window.speechSynthesis.cancel();
@@ -2033,39 +2052,35 @@ TTS.espeakTTS = async function(text) {
  * @returns {Promise<boolean>} - Whether initialization was successful
  */
 TTS.initPiper = async function() {
-    if (TTS.piperLoaded) return true;
-    
+    const voice = TTS.piperSettings.voice;
+    if (TTS.piperLoaded && TTS.piperInstance && TTS.piperInstance.voiceId === voice) return true;
     try {
-        //console.log("Loading Piper TTS module...");
-        
-        // Load dependencies in order
-        const scripts = [
-            window.TTS_ASSET_BASE + '/thirdparty/ort.min.js',
-            window.TTS_ASSET_BASE + '/thirdparty/piper/piper-tts-proper.js'
-        ];
-        
-        for (const src of scripts) {
-            await new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = src;
-                script.onload = resolve;
-                script.onerror = () => reject(new Error(`Failed to load ${src}`));
-                document.head.appendChild(script);
-            });
+        // Share the dependency load between configure() and the first spoken line.
+        if (!TTS.piperScripts) {
+            TTS.piperScripts = (async () => {
+                for (const path of ['/thirdparty/ort.min.js', '/thirdparty/piper/piper-tts-proper.js']) {
+                    await new Promise((resolve, reject) => {
+                        const script = document.createElement('script');
+                        script.src = window.TTS_ASSET_BASE + path;
+                        script.onload = resolve;
+                        script.onerror = () => reject(new Error('Failed to load ' + path));
+                        document.head.appendChild(script);
+                    });
+                }
+                if (!window.ProperPiperTTS) throw new Error('ProperPiperTTS not found');
+            })().catch(error => { TTS.piperScripts = null; throw error; });
         }
-        
-        // Wait for ProperPiperTTS to be available
-        if (!window.ProperPiperTTS) {
-            throw new Error('ProperPiperTTS not found');
+        await TTS.piperScripts;
+        if (voice !== TTS.piperSettings.voice) return false;
+        let instance = TTS.piperInstance;
+        if (!instance || instance.voiceId !== voice) {
+            // Do not change the voice on an instance that can still be speaking.
+            TTS.piperLoaded = false;
+            instance = TTS.piperInstance = new window.ProperPiperTTS(voice);
         }
-        
-        // Create Piper instance with selected voice
-        //console.log('Creating Piper instance with voice:', TTS.piperSettings.voice);
-        TTS.piperInstance = new window.ProperPiperTTS(TTS.piperSettings.voice);
-        await TTS.piperInstance.init();
-        
+        await instance.init();
+        if (instance !== TTS.piperInstance || voice !== TTS.piperSettings.voice) return false;
         TTS.piperLoaded = true;
-        //console.log("Piper TTS ready!");
         return true;
     } catch (error) {
         console.error('Failed to initialize Piper TTS:', error);
@@ -2079,18 +2094,14 @@ TTS.initPiper = async function() {
  */
 TTS.piperTTS = async function(text) {
     try {
-        // Initialize if needed
-        if (!TTS.piperLoaded || !TTS.piperInstance) {
-            const initialized = await TTS.initPiper();
-            if (!initialized) {
-                console.error("Failed to initialize Piper TTS");
+        TTS.premiumQueueActive = true;
+        if (!TTS.piperLoaded || !TTS.piperInstance || TTS.piperInstance.voiceId !== TTS.piperSettings.voice) {
+            if (!await TTS.initPiper()) {
                 TTS.finishedAudio();
                 return;
             }
         }
-        
-        TTS.premiumQueueActive = true;
-        
+
         // Use Piper TTS with speed setting
         await TTS.piperInstance.speak(text, TTS.piperSettings.speed);
         
@@ -2262,102 +2273,111 @@ TTS.kittenTTS = async function(text) {
     }
 };
 
-/**
- * OpenAI TTS implementation
- * @param {string} text - Text to speak
- */
-TTS.openAITTS = function(text) {
+// Saved Speech presets and the replacement transport share the official endpoint only.
+TTS.openAISpeechRoute = function(endpoint, model, provider) {
+    let url;
+    try { url = new URL(endpoint || "https://api.openai.com/v1/audio/speech", document.baseURI); }
+    catch (_) { return "http"; }
+    if (url.origin !== "https://api.openai.com" || url.pathname !== "/v1/audio/speech") return "http";
+    const realtime = model === "gpt-realtime-2.1-mini";
+    if (!realtime && !["tts-1", "tts-1-hd", "gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-03-20", "gpt-4o-mini-tts-2025-12-15"].includes(model)) return "http";
+    if (typeof provider === "function") return "realtime";
+    return realtime || Date.now() >= Date.UTC(2027, 0, 6) ? "unavailable" : "http";
+};
+
+TTS.openAIMigrationMessage = "OpenAI Realtime needs a session provider. For local speech, choose Kokoro or Kitten 0.8 in Studio. For overlays, set ttsprovider=kokoro and remove OpenAI parameters.";
+
+TTS.realtimeSpeechOptions = function(voice, speed) {
+    const aliases = { nova: "coral", onyx: "cedar", fable: "ballad" };
+    const selected = Object.hasOwn(aliases, voice) ? aliases[voice] : voice;
+    return { voice: selected, speed: Math.min(1.5, Math.max(0.25, Number(speed) || 1)) };
+};
+
+// Resolve from the library, including when an overlay loads it from a different origin.
+TTS.renderOpenAIRealtime = async function(provider, options, signal) {
+    const moduleURL = new URL(window.TTS_ASSET_BASE + "/realtime-wav.mjs", document.baseURI);
+    const { renderRealtimeWav } = await import(moduleURL.href);
+    signal.throwIfAborted();
+    const port = await provider({ model: "gpt-realtime-2.1-mini", signal });
+    return renderRealtimeWav(port, { ...options, signal });
+};
+
+TTS.cancelOpenAISpeech = function() {
+    const request = TTS.openAIRequest;
+    if (!request) return;
+    TTS.openAIRequest = null;
+    request.controller.abort();
+    if (request.audio) {
+        request.audio.onended = TTS.finishedAudio;
+        request.audio.onerror = request.previousError;
+        request.audio.pause();
+    }
+    if (request.url) window.URL.revokeObjectURL(request.url);
+    TTS.premiumQueueActive = false;
+};
+
+TTS.openAITTS = async function(text) {
+    const request = { controller: new AbortController() };
+    TTS.openAIRequest = request;
+    TTS.premiumQueueActive = true;
+    const signal = request.controller.signal;
+    function finish(error) {
+        if (TTS.openAIRequest !== request) return;
+        if (error) console.error("OpenAI TTS error:", error.message || error);
+        TTS.cancelOpenAISpeech();
+        TTS.finishedAudio();
+    }
     try {
-        TTS.premiumQueueActive = true;
-        const url = TTS.openAISettings.endpoint;
-        
-        // API key is optional for custom endpoints, required for OpenAI's official API
-        const apiKey = TTS.openAISettings.apiKey || TTS.OpenAIAPIKey;
-        const isOfficialEndpoint = !url || url.includes('api.openai.com');
-        
-        if (!apiKey && isOfficialEndpoint) {
-            console.error("OpenAI API key is required for the official OpenAI API");
-            TTS.finishedAudio();
+        const settings = TTS.openAISettings;
+        const url = settings.endpoint;
+        const provider = TTS.openAIRealtimePort;
+        const route = TTS.openAISpeechRoute(url, settings.model, provider);
+        if (route === "unavailable") throw new Error(TTS.openAIMigrationMessage);
+
+        let blob;
+        if (route === "realtime") {
+            const options = TTS.realtimeSpeechOptions(settings.voice, settings.speed);
+            if (options.voice !== settings.voice || options.speed !== settings.speed) {
+                console.info("OpenAI Realtime voice and speed:", options.voice, options.speed);
+            }
+            const result = await TTS.renderOpenAIRealtime(provider, { ...options, text }, signal);
+            blob = result.blob;
+        } else {
+            const apiKey = settings.apiKey || TTS.OpenAIAPIKey;
+            if (!apiKey && (!url || url.includes("api.openai.com"))) throw new Error("OpenAI API key is required for the official OpenAI API");
+            const headers = { "Content-Type": "application/json" };
+            if (apiKey) headers.Authorization = "Bearer " + apiKey;
+            const format = settings.responseFormat;
+            const response = await fetch(url, {
+                method: "POST", headers, signal,
+                body: JSON.stringify({ model: settings.model, input: text, voice: settings.voice, response_format: format, speed: settings.speed })
+            });
+            if (!response.ok) {
+                const type = response.headers.get("content-type");
+                const data = type && type.includes("application/json") ? await response.json() : null;
+                throw new Error(data?.error?.message || data?.message || "HTTP error! status: " + response.status);
+            }
+            blob = new Blob([await response.blob()], { type: "audio/" + format });
+        }
+        if (signal.aborted) return;
+        if (TTS.neuroSyncEnabled) {
+            await TTS.sendToNeuroSync(blob);
+            finish();
             return;
         }
 
-        var data = {
-            model: TTS.openAISettings.model,
-            input: text,
-            voice: TTS.openAISettings.voice,
-            response_format: TTS.openAISettings.responseFormat,
-            speed: TTS.openAISettings.speed
-        };
-
-        const headers = {
-            "Content-Type": "application/json"
-        };
-        
-        // Only add Authorization header if API key is provided
-        if (apiKey) {
-            headers["Authorization"] = `Bearer ${apiKey}`;
-        }
-        
-        const otherparam = {
-            headers: headers,
-            body: JSON.stringify(data),
-            method: "POST"
-        };
-
-        fetch(url, otherparam)
-            .then(async response => {
-                if (!response.ok) {
-                    // Try to get detailed error message
-                    const contentType = response.headers.get("content-type");
-                    if (contentType && contentType.includes("application/json")) {
-                        const errorData = await response.json();
-                        throw new Error(errorData?.error?.message || errorData?.message || `HTTP error! status: ${response.status}`);
-                    }
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                return response.blob();
-            })
-            .then(async res => {
-                const newBlob = new Blob([res], { type: `audio/${TTS.openAISettings.responseFormat}` });
-                
-                // Send to NeuroSync in parallel
-                if (TTS.neuroSyncEnabled) {
-                  TTS.sendToNeuroSync(newBlob).then(result => {
-                    if (result && result.blendshapes) {
-                      //console.log(`Received ${result.blendshapes.length} blendshape frames`);
-                    }
-                  }).catch(err => {
-                    console.error("NeuroSync error:", err);
-                  });
-                  return;
-                }
-                
-                const blobUrl = window.URL.createObjectURL(newBlob);
-                if (!TTS.audio) {
-                    TTS.audio = document.createElement("audio");
-                    TTS.audio.onended = TTS.finishedAudio;
-                }
-                TTS.audio.src = blobUrl;
-                if (TTS.volume) {
-                    TTS.audio.volume = TTS.volume;
-                }
-                
-                try {
-                    if (TTS.audioContext.state === 'suspended') {
-                        await TTS.audioContext.resume();
-                    }
-                    TTS.audio.play();
-                } catch (e) {
-                    TTS.finishedAudio();
-                    console.error("REMEMBER TO CLICK THE PAGE FIRST - audio won't play until you do");
-                }
-            })
-            .catch(error => {
-                TTS.finishedAudio();
-                console.error("OpenAI TTS error:", error);
-            });
-    } catch (e) {
-        TTS.finishedAudio();
-        console.error("OpenAI TTS error:", e);
+        if (TTS.audioContext?.state === "suspended") await TTS.audioContext.resume();
+        if (signal.aborted) return;
+        const audio = TTS.audio || (TTS.audio = document.createElement("audio"));
+        request.audio = audio;
+        request.previousError = audio.onerror;
+        audio.onended = () => finish();
+        audio.onerror = () => finish(new Error("Could not play OpenAI speech."));
+        request.url = window.URL.createObjectURL(blob);
+        audio.src = request.url;
+        if (TTS.volume) audio.volume = TTS.volume;
+        await audio.play();
+    } catch (error) {
+        finish(error);
     }
 };

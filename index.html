@@ -1806,6 +1806,9 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         }
 
         function apply(obj){
+            if (obj.ttsprovider === 'openai' && window.TTS.openAISpeechRoute(null, obj.openaimodel || 'tts-1', window.ttsApp?.openAIRealtimePort) !== 'http') {
+                delete obj.openaikey;
+            }
             const qs = toQS(obj);
             const room = roomEl.value || '';
             const base = baseFor(targetEl.value);
@@ -1844,7 +1847,16 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                 window.ttsApp.showStatus('For Caption.Ninja, choose English Kokoro, bundled Piper, eSpeak, legacy Kitten, browser speech or an API engine.', 'info');
                 return;
             }
-            apply(paramsFromTTS());
+            const params = paramsFromTTS();
+            if (params.ttsprovider === 'openai') {
+                const route = window.TTS.openAISpeechRoute(null, params.openaimodel, window.ttsApp.openAIRealtimePort);
+                if (route === 'unavailable') {
+                    window.ttsApp.showStatus(window.TTS.openAIMigrationMessage, 'info');
+                    return;
+                }
+                if (route === 'realtime') window.ttsApp.showStatus('The overlay also needs its own Realtime session provider.', 'info');
+            }
+            apply(params);
         };
         document.getElementById('cnFromURL').onclick = function(){ apply(paramsFromURL()); };
         function refreshLinks() {

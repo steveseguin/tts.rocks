@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
 const publicFiles = new Set([
     'index.html', 'tts.html', 'caption-bridge.html', 'manual-sender.html', 'overlay.html',
-    'tts.js', 'main-enhanced-v2.js', 'automation.js', 'audio-mix.js', 'audio-utils.js', 'studio-library.js',
+    'tts.js', 'realtime-wav.mjs', 'realtime-socket.mjs', 'main-enhanced-v2.js', 'automation.js', 'audio-mix.js', 'audio-utils.js', 'studio-library.js',
     'chatterbox-worker.js', 'dialogue.js', 'document-import.js', 'document-studio.js',
     'speech-models.js', 'compact-engines.js', 'melo.js', 'sano.js', 'model-assets.js', 'model-cache-manager.js', 'neural-client.js', 'neural-worker.js',
     'reference-audio.js', 'stream-player.js', 'text-assistant.js', 'text-worker.js',

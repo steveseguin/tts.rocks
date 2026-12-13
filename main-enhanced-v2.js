@@ -509,7 +509,7 @@ class TTSApp {
             espeak: 'Small multilingual speech synthesizer. Runs locally.',
             browser: 'Uses voices installed in your browser or operating system. Audio download is unavailable.',
             elevenlabs: 'Sends text to ElevenLabs using your API key.',
-            openai: 'Sends text to OpenAI using your API key.',
+            openai: 'Sends text to OpenAI.',
             google: 'Sends text to Google Cloud using your API key.'
         };
         document.getElementById('engineDescription').textContent = descriptions[engine] || '';
@@ -777,6 +777,26 @@ class TTSApp {
         `;
     }
 
+    set openAIRealtimePort(provider) {
+        this.realtimeProvider = provider;
+        if (this.currentEngine === 'openai') {
+            this.updateOpenAIRoute();
+            this.updateReadingTime();
+        }
+    }
+
+    get openAIRealtimePort() { return this.realtimeProvider; }
+
+    updateOpenAIRoute() {
+        const model = document.getElementById('openaiModel').value;
+        const route = window.TTS.openAISpeechRoute(null, model, this.openAIRealtimePort);
+        this.apiKeySection.style.display = route === 'http' ? 'block' : 'none';
+        const notice = document.getElementById('engineDescription');
+        if (route === 'unavailable') notice.textContent = window.TTS.openAIMigrationMessage;
+        else if (route === 'realtime') notice.textContent = 'OpenAI Realtime uses the host session. Maximum speed is 1.5x. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad.';
+        else notice.textContent = 'OpenAI retires these speech models on January 6, 2027. For local speech, choose Kokoro or Kitten 0.8.';
+    }
+
     populateOpenAIVoices() {
         let select = document.getElementById('openaiModel');
         if (!select) {
@@ -784,6 +804,11 @@ class TTSApp {
             group.innerHTML = '<label for="openaiModel">Speech model</label><select id="openaiModel"><option value="gpt-4o-mini-tts">GPT-4o mini TTS (expressive)</option><option value="tts-1">TTS-1 (fast)</option><option value="tts-1-hd">TTS-1 HD</option></select><label for="speechInstructions">Voice direction (GPT-4o mini TTS)</label><input id="speechInstructions" placeholder="For example: warm, calm narration" maxlength="1000">';
             this.voiceSelect.parentElement.appendChild(group);
             select = document.getElementById('openaiModel');
+            for (const date of ['2025-03-20', '2025-12-15']) {
+                const option = new Option('GPT-4o mini TTS (' + date + ')', 'gpt-4o-mini-tts-' + date);
+                option.hidden = true;
+                select.add(option);
+            }
             select.value = this.readStorage('tts_openai_model') || 'gpt-4o-mini-tts';
             if (!select.value) select.value = 'gpt-4o-mini-tts';
             select.addEventListener('change', () => {
@@ -793,7 +818,8 @@ class TTSApp {
                 this.saveSettings();
             });
         }
-        const modern = select.value === 'gpt-4o-mini-tts';
+        this.updateOpenAIRoute();
+        const modern = select.value.startsWith('gpt-4o-mini-tts');
         const names = modern ? ['marin','cedar','alloy','ash','ballad','coral','echo','fable','nova','onyx','sage','shimmer','verse'] : ['alloy','ash','coral','echo','fable','onyx','nova','sage','shimmer'];
         this.setVoices(names.map(name => [name, name[0].toUpperCase() + name.slice(1)]));
         document.getElementById('speechInstructions').disabled = !modern;
@@ -1027,7 +1053,8 @@ class TTSApp {
         // Approximate 150 words or 300 CJK characters per minute, before pauses.
         const spaced = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, '');
         const words = (spaced.match(/\S+/g) || []).length + (text.length - spaced.length) / 2;
-        const speed = this.speedSlider.disabled ? 1 : Number(this.speedSlider.value);
+        let speed = this.speedSlider.disabled ? 1 : Number(this.speedSlider.value);
+        if (this.currentEngine === 'openai' && typeof this.openAIRealtimePort === 'function') speed = Math.min(speed, 1.5);
         const seconds = Math.max(1, Math.round(words * 0.4 / speed));
         output.textContent = `~${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
@@ -1086,7 +1113,11 @@ class TTSApp {
         const text = this.textInput.value.trim() || (this.currentEngine === 'musicgen' ? this.textInput.placeholder : 'Welcome to TTS.Rocks! This advanced text-to-speech system can convert any text into natural-sounding speech using multiple AI engines.');
         if (text.length > this.textLimit()) { this.showStatus(`Please limit text to ${this.textLimit()} characters for this model.`, 'error'); return; }
         const engine = this.currentEngine;
-        const voice = this.library.currentName();
+        let voice = this.library.currentName();
+        if (engine === 'openai' && typeof this.openAIRealtimePort === 'function') {
+            const selected = window.TTS.realtimeSpeechOptions(this.voiceSelect.value, this.speedSlider.value).voice;
+            voice = selected[0].toUpperCase() + selected.slice(1);
+        }
         const id = ++this.generationId;
         let turns;
         if (document.getElementById('scriptMode').value === 'dialogue') {
@@ -1398,11 +1429,27 @@ class TTSApp {
     }
 
     async generateWithAPI(engine, text) {
+        if (engine === 'openai') {
+            if (text.length > 4096) throw new Error('OpenAI accepts up to 4096 characters per request. Shorten the text.');
+            const model = document.getElementById('openaiModel').value;
+            const route = window.TTS.openAISpeechRoute(null, model, this.openAIRealtimePort);
+            if (route === 'unavailable') throw new Error(window.TTS.openAIMigrationMessage);
+            if (route === 'realtime') {
+                const signal = this.requestController.signal;
+                const settings = window.TTS.realtimeSpeechOptions(this.voiceSelect.value, this.speedSlider.value);
+                const direction = document.getElementById('speechInstructions');
+                const result = await window.TTS.renderOpenAIRealtime(this.openAIRealtimePort, {
+                    ...settings, text, direction: direction.disabled ? '' : direction.value.trim()
+                }, signal);
+                signal.throwIfAborted();
+                this.audioCues = [{ text, start: 0, end: result.durationSeconds }];
+                return result.blob;
+            }
+        }
         const key = this.apiKeyInput.value.trim();
         if (!key) throw new Error(`API key required for ${engine}`);
         const voice = this.voiceSelect.value;
         const speed = Number(this.speedSlider.value);
-        if (engine === 'openai' && text.length > 4096) throw new Error('OpenAI accepts up to 4096 characters per request. Shorten the text.');
         if (engine === 'google' && new TextEncoder().encode(text).length > 5000) throw new Error('Google accepts up to 5000 UTF-8 bytes per request. Shorten the text.');
         let url, body, headers = { 'Content-Type': 'application/json' };
         if (engine === 'elevenlabs') {
@@ -1425,7 +1472,7 @@ class TTSApp {
             headers.Authorization = `Bearer ${key}`;
             body = { input: text, voice, model: document.getElementById('openaiModel').value, speed, response_format: 'wav' };
             const instructions = document.getElementById('speechInstructions').value.trim();
-            if (body.model === 'gpt-4o-mini-tts' && instructions) body.instructions = instructions;
+            if (body.model.startsWith('gpt-4o-mini-tts') && instructions) body.instructions = instructions;
         } else {
             url = 'https://texttospeech.googleapis.com/v1/text:synthesize';
             headers['X-Goog-Api-Key'] = key;
