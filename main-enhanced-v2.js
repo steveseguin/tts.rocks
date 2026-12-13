@@ -554,10 +554,10 @@ class TTSApp {
         this.generateBtn.disabled = this.isGenerating || this.clearingDownloads || this.documents?.importing || this.documents?.running || this.localText?.busy || this.library?.busy;
         this.generateBtn.setAttribute('aria-busy', String(Boolean(this.generateBtn.disabled)));
         const label = document.createElement('span');
-        label.textContent = this.isGenerating ? (this.preparing ? 'Preparing…' : 'Generating…') : this.currentEngine === 'musicgen' ? 'Generate Music' : 'Generate Speech';
+        const action = this.documents?.active ? 'Generate Episode' : this.currentEngine === 'musicgen' ? 'Generate Music' : 'Generate Speech';
+        label.textContent = this.isGenerating ? (this.preparing ? 'Preparing…' : 'Generating…') : action;
         this.generateBtn.replaceChildren(label);
-        if (this.documents?.active && !this.isGenerating) label.textContent = 'Generate Episode';
-        this.generateBtn.setAttribute('aria-label', this.documents?.active ? 'Generate Episode' : 'Generate Speech');
+        this.generateBtn.setAttribute('aria-label', action);
         this.generateBtn.classList.toggle('loading', this.isGenerating);
         document.getElementById('prepareModel').disabled = this.generateBtn.disabled;
         document.getElementById('localTextBtn').disabled = this.generateBtn.disabled;
@@ -1096,15 +1096,11 @@ class TTSApp {
             } catch (error) { this.showStatus(error.message, 'error'); return; }
         }
         this.isGenerating = true;
-        this.audioBlob = null;
-        this.audioCues = [];
+        this.clearAudioOutput();
         this.library.clearRecording();
         this.library.stopPreview();
-        document.getElementById('downloadSrt').hidden = document.getElementById('downloadCaptions').hidden = true;
-        this.audioSection.style.display = 'none';
-        this.downloadBtn.disabled = true;
+        document.getElementById('documentPlayer').pause();
         this.stopBtn.style.display = 'inline-block';
-        this.waveformPlayer.stop();
         this.updateGenerateButtonState();
         this.requestController = new AbortController();
         const music = turns && this.backgroundMusic;
@@ -1329,6 +1325,7 @@ class TTSApp {
         const button = document.getElementById('pauseStream');
         button.disabled = true;
         try {
+            if (player.paused) document.getElementById('documentPlayer').pause();
             await player.setPaused(!player.paused);
             if (player === this.streamPlayer) button.textContent = player.paused ? 'Resume live playback' : 'Pause live playback';
         } catch (error) {
@@ -1471,6 +1468,15 @@ class TTSApp {
         this.hideInlineProgress();
         this.setButtonProgress(0);
         this.updateGenerateButtonState();
+    }
+
+    clearAudioOutput() {
+        this.audioBlob = null;
+        this.audioCues = [];
+        this.downloadBtn.disabled = true;
+        document.getElementById('downloadSrt').hidden = document.getElementById('downloadCaptions').hidden = true;
+        this.audioSection.style.display = 'none';
+        this.waveformPlayer?.clearAudio();
     }
 
     showAudioOutput(playback) {

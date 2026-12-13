@@ -127,8 +127,17 @@ export class StudioLibrary {
             el('openTakes').hidden = true;
             el('takesDialog').close();
         });
-        el('documentPlayer').addEventListener('play', () => this.stopPreview());
-        app.waveformPlayer?.playPauseBtn.addEventListener('click', () => this.stopPreview());
+        const episode = el('documentPlayer');
+        episode.addEventListener('play', () => {
+            if (episode.paused) return;
+            this.stopPreview();
+            app.waveformPlayer?.pause();
+            if (app.streamPlayer && !app.streamPlayer.paused) void app.toggleStreamPause();
+        });
+        app.waveformContainer.addEventListener('play', () => {
+            this.stopPreview();
+            episode.pause();
+        });
         for (const [id, task] of [
             ['taskVoiceover', () => this.task('voiceover')], ['taskDocument', () => this.task('document')],
             ['taskClone', () => this.task('clone')], ['taskSummarize', () => this.task('summarize')],
@@ -615,8 +624,8 @@ export class StudioLibrary {
         this.filterVoices();
     }
     filterVoices() {
-        if (!this.catalog) return;
         this.stopPreview();
+        if (!this.catalog || el('voiceResults').hidden) return;
         const current = baseLanguage(this.app.languageSelect.value);
         const selected = el('voiceLanguage').value;
         const terms = searchable(el('voiceSearch').value.trim()).split(/\s+/);
@@ -730,12 +739,11 @@ export class StudioLibrary {
         const project = await stored('projects', 'get', el('projectList').value);
         if (!project) throw new Error('This project is no longer available.');
         const app = this.app;
-        this.stopPreview(); app.stopGeneration(); app.waveformPlayer.stop();
+        app.stopGeneration();
         app.documents.reset(); app.documents.active = Boolean(project.settings.documentMode);
         app.documents.name = project.settings.documentName || project.name;
         app.documents.state = app.documents.active ? 'ready' : 'idle'; app.documents.message = '';
-        app.audioBlob = null; app.audioCues = []; app.downloadBtn.disabled = true; app.audioSection.style.display = 'none';
-        el('downloadSrt').hidden = el('downloadCaptions').hidden = true;
+        app.clearAudioOutput();
         app.backgroundMusic = null; el('backgroundMusic').value = ''; el('musicBedName').textContent = 'No music selected';
         el('referenceAudio').value = ''; app.clearReferenceVoice();
         app.settings = structuredClone(project.settings); app.podcastVoices = app.settings.podcastVoices || {};

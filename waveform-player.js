@@ -154,9 +154,8 @@ class WaveformPlayer {
 
     }
 
-    async loadAudio(audioData) {
+    clearAudio() {
         this.stop();
-        const loadId = this.loadId = (this.loadId || 0) + 1;
         this.playPauseBtn.disabled = true;
         this.audioBuffer = null;
         this.duration = 0;
@@ -165,6 +164,11 @@ class WaveformPlayer {
         this.progressCanvas.setAttribute('aria-valuemax', '0');
         this.progressCanvas.setAttribute('aria-disabled', 'true');
         this.waveformCtx.clearRect(0, 0, this.waveformCanvas.width, this.waveformCanvas.height);
+    }
+
+    async loadAudio(audioData) {
+        this.clearAudio();
+        const loadId = this.loadId;
         try {
 
             
@@ -353,6 +357,7 @@ class WaveformPlayer {
         source.start(this.startTime, offset);
         
         this.isPlaying = true;
+        this.container.dispatchEvent(new Event('play'));
         this.playPauseBtn.setAttribute('aria-label', 'Pause');
         this.playIcon.style.display = 'none';
         this.pauseIcon.style.display = 'block';

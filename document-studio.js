@@ -80,7 +80,10 @@ export class DocumentStudio {
         el('leaveDocument').addEventListener('click', () => {
             if (this.busy()) return;
             this.active = false;
-            if (el('scriptMode').value === 'alternating') el('scriptMode').value = 'narration';
+            if (el('scriptMode').value === 'alternating') {
+                el('scriptMode').value = 'narration';
+                app.library.updateCurrent();
+            }
             this.refresh(); app.updateCharCount(); app.updateStudioControls(); app.updateGenerateButtonState();
         });
         el('cancelDocumentImport').addEventListener('click', () => this.cancel());
@@ -265,7 +268,7 @@ export class DocumentStudio {
         el('documentPlayer').pause();
         const id = ++app.generationId;
         const controller = app.requestController = new AbortController();
-        app.audioBlob = null; app.downloadBtn.disabled = true; app.audioSection.style.display = 'none'; app.waveformPlayer?.stop();
+        app.clearAudioOutput();
         app.stopBtn.style.display = 'inline-block';
         const locked = [app.textInput, app.clearBtn, el('scriptMode'), el('summarizeBtn'), el('improveBtn'), el('translateBtn')].map(node => [node, node.disabled]);
         locked.forEach(([node]) => { node.disabled = true; });
