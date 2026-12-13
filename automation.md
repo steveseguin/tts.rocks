@@ -61,11 +61,13 @@ The **Voiceover**, **Read a document**, **Clone a voice**, and **Summarize** sho
 | --- | --- | --- |
 | Enter narration | Textbox **Text Input** | `#textInput` |
 | Choose an engine | Tab **Engine**, then combobox **TTS Engine** | `#engine-tab-button`, `#engineSelect` |
+| Find local voices | Button **Browse voices** | `#browseVoices` |
 | Choose a voice | Tab **Voice**, then combobox **Voice** | `#voice-tab-button`, `#voiceSelect` |
 | Adjust speed / device | Tab **Advanced** | `#advanced-tab-button` |
 | Attach a reference recording | **Reference voice (optional)**, after selecting Chatterbox or Pocket TTS | `#referenceAudio` |
 | Generate a short recording | Button **Generate Speech** | `#generateBtn` |
 | Save that recording | Button **Download Audio** | `#downloadBtn` |
+| Download captions | **Download captions (.vtt)** or **Download captions (.srt)** | `#downloadCaptions`, `#downloadSrt` |
 | Stop | Button **Stop generation and playback** | `#stopBtn` |
 | Summarize or correct text | Button **Local AI**, then combobox **Action** | `#localTextBtn`, `#localTextAction` |
 | Generate / save a document | **Generate Episode**, then **Download WAV** | `#generateBtn`, `#documentDownload_wav` |
@@ -114,7 +116,7 @@ Poll `ttsRocks.documents.status()` or listen for `ttsrocks:document` events. Sta
 
 `cancel()` stops import or generation; an active promise rejects. Finished sections remain available in the current tab. Call `generate()` again with unchanged text/settings to resume. Editing the text or changing synthesis settings starts a new recording. Keep the tab open: audio and uploaded reference recordings are not saved across reloads.
 
-`download('wav')` saves the completed episode; `download('vtt')` saves chunk timing captions; `download('txt')` saves the generated script. To save a completed section before the episode finishes, use `download('wav', index)` with a zero-based section index. Downloads return `{filename, bytes}` and trigger a browser download event. Combined WAV files are limited to 512 MB; divide longer recordings into smaller documents. Add music afterward in an audio editor.
+Use `download('wav')` for the completed episode, `download('vtt')` or `download('srt')` for captions timed to speech chunks, and `download('txt')` for the generated script. To save a completed section before the episode finishes, use `download('wav', index)` with a zero-based section index. Downloads return `{filename, bytes}` and trigger a browser download event. Combined WAV files are limited to 512 MB; divide longer recordings into smaller documents. Add music afterward in an audio editor.
 
 The AI-assistant panel copies document instructions and JavaScript while document mode is active. The standalone CLI helper handles short scripts and batches; use browser controls/functions for document imports.
 
@@ -146,7 +148,7 @@ ttsRocks.download(result.id, 'narration.json', 'json');
 | `status()` | State, message, optional progress, error code or completed recording ID |
 | `result(id)` | Metadata for the retained recording |
 | `audio(id)` | WAV Blob for the retained recording; use in-page or transfer bytes to your tool |
-| `download(id, filename, format)` | Starts a browser download; format is `wav` (default), `vtt` or `json` |
+| `download(id, filename, format)` | Downloads `wav` (default), `vtt`, `srt` or `json` |
 | `release(id)` | Releases the retained audio and metadata |
 | `cancel()` | Stops an active API recording; its generation promise rejects |
 

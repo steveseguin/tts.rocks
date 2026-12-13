@@ -1,6 +1,6 @@
 import { narrationEngines, supportsDialogue } from './speech-models.js';
 import { checkedText, readDocument } from './document-import.js';
-import { parseDialogue } from './dialogue.js';
+import { parseDialogue, captions } from './dialogue.js';
 import { chatterboxReference } from './reference-audio.js';
 
 const el = id => document.getElementById(id);
@@ -84,7 +84,7 @@ export class DocumentStudio {
             this.refresh(); app.updateCharCount(); app.updateStudioControls(); app.updateGenerateButtonState();
         });
         el('cancelDocumentImport').addEventListener('click', () => this.cancel());
-        for (const format of ['wav', 'vtt', 'txt']) el(`documentDownload_${format}`).addEventListener('click', () => { try { this.download(format); } catch (error) { this.error(error); } });
+        for (const format of ['wav', 'vtt', 'srt', 'txt']) el(`documentDownload_${format}`).addEventListener('click', () => { try { this.download(format); } catch (error) { this.error(error); } });
         this.refresh();
         app.textInput.addEventListener('input', () => {
             if (this.active && (this.parts.length || this.episode) && app.textInput.value.trim() !== this.script) this.update('Text changed. Generate Episode starts a new recording; downloads below contain the previous script.');
@@ -112,7 +112,7 @@ export class DocumentStudio {
         el('documentResults').hidden = !this.parts.length && !this.episode;
         el('documentSections').parentElement.hidden = !this.parts.length;
         el('documentDownload_wav').disabled = !this.episode;
-        el('documentDownload_vtt').disabled = !this.episode;
+        el('documentDownload_srt').disabled = el('documentDownload_vtt').disabled = !this.episode;
         window.dispatchEvent(new CustomEvent('ttsrocks:document', { detail: this.status() }));
     }
     update(message, state = this.state) { this.message = message; this.state = state; this.refresh(); }
@@ -162,6 +162,7 @@ export class DocumentStudio {
         if (!narrationEngines.includes(options.engine)) throw new Error('Choose a local narration engine such as Kokoro or Kitten 2 Mini for documents.');
         if (mode !== 'narration' && !supportsDialogue(options.engine)) throw new Error('Choose Single voice for this engine or switch to Kitten 2 Mini or Kokoro for two narrators.');
         if (mode !== 'narration' && app.backgroundMusic) throw new Error('Clear the music bed for document generation. You can add music to the downloaded episode in your video or audio editor.');
+        const voice = app.library.currentName();
         const secondVoice = el('secondVoice').value;
         const pauseMs = mode === 'narration' ? options.pauseMs : Number(el('turnPause').value);
         const referenceFile = options.engine === 'chatterbox' ? el('referenceAudio').files[0] : null;
@@ -206,7 +207,7 @@ export class DocumentStudio {
             await this.assemble(pauseMs);
             controller.signal.throwIfAborted();
             this.url = URL.createObjectURL(this.episode); el('documentPlayer').src = this.url;
-            app.library.record({ audio: this.episode, script: text, cues: this.cues, engine: options.engine });
+            app.library.record({ audio: this.episode, script: text, cues: this.cues, engine: options.engine, voice });
             this.update(`Ready · ${(this.duration / 60).toFixed(1)} min`, 'complete');
             return this.status();
         } catch (error) {
@@ -246,11 +247,9 @@ export class DocumentStudio {
         else {
             if (!this.episode) throw new Error('Finish generating the episode before downloading the complete recording or captions.');
             if (format === 'wav') blob = this.episode;
-            else if (format === 'vtt') {
-                const stamp = seconds => new Date(Math.round(seconds * 1000)).toISOString().slice(11, 23);
-                const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/\s+/g, ' ');
-                blob = new Blob(['WEBVTT\n\n' + this.cues.map((cue, index) => `${index + 1}\n${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.speaker ? `<v Speaker ${cue.speaker}>` : ''}${escape(cue.text)}\n`).join('\n')], { type: 'text/vtt' });
-            } else throw new Error('Choose wav, vtt or txt.');
+            else if (format === 'vtt' || format === 'srt') {
+                blob = new Blob([captions(this.cues, format)], { type: format === 'vtt' ? 'text/vtt' : 'application/x-subrip' });
+            } else throw new Error('Choose wav, vtt, srt or txt.');
         }
         const url = URL.createObjectURL(blob), link = document.createElement('a');
         link.href = url;

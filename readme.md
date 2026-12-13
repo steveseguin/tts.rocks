@@ -4,18 +4,21 @@ Turn text into speech in your browser. Choose local AI voices, clone a reference
 
 **[Open TTS.Rocks](https://tts.rocks/)**
 
-1. Enter text and choose an engine.
-2. Open **Voice** to choose a language and voice. Adjust speed and playback timing under **Advanced**.
-3. Click **Generate Speech**. Local models download on first use and are cached when browser storage is available.
-4. Play, pause, seek, or download the recording.
+1. Type or paste your script.
+2. Open **Browse voices** and filter by language or search by name. Play samples without downloading a model, star favorites, then click **Use**.
+3. Click **Generate Speech** and download the recording. Local models download on first use and are cached when browser storage is available.
 
-Use the shortcuts above the studio for **Voiceover**, **Read a document**, **Clone a voice**, or **Summarize**. In **Voice**, use **Hear** to preview a starter voice without downloading its model. This selects it for your next recording.
+To try a line before recording, highlight it and click **Preview selection**. This uses the selected local narration model and keeps the finished recording intact. Choose **Advanced** to adjust speed and pauses.
+
+For other engines, choose **Engine**, then **Voice**. The **Hear** buttons in the Voice tab select a starter voice and play its sample.
 
 ## Save projects and download files
 
-Open **Projects** above the editor to name and save a script, voice settings and optionally its last completed audio. Reopen it later in the same browser to continue editing or download the saved recording. **Save project** updates the opened project; **Save as new project** makes another copy. Projects exclude API keys, reference recordings and music files; select those separately when reopening. Unfinished document sections stay in the current tab, so finish generation before saving its audio.
+**Recent takes** lets you replay or download up to five studio recordings (128 MB total). Reloading or closing the tab clears this history.
 
-Expand **Save & export** to set a recording filename or download a ZIP containing the last completed audio, its script, timing JSON and any VTT captions. Editing the script does not change existing audio: generate again to include your changes. ZIP bundles and saved project audio support recordings up to 128 MB; for larger recordings, download the audio separately and save the project with **Include the last completed audio** unchecked. Browser storage can be cleared or evicted, so keep downloaded copies of important work.
+Open **Projects** to save a script, voice settings and optionally the completed audio in this browser. **Save project** updates the open project. **Save as new project** makes a copy. Select reference recordings and music files again when reopening a project. API keys and unfinished document sections are excluded.
+
+Use **Save & export** to name a recording or download a ZIP with its original script, timing JSON and any VTT and SRT captions. For audio over 128 MB, download it separately and save the project with **Include the last completed audio** unchecked. Keep downloaded copies of important work in case browser storage is cleared.
 
 ## Read a document
 
@@ -23,7 +26,7 @@ Choose a PDF, TXT, Markdown, Word (DOCX) or ODT file using **Upload file**. Revi
 
 Files are read locally. Document mode supports up to 100,000 characters and 25 MB per file. Try Kitten TTS 2 Mini for multilingual narration or Chatterbox for a single cloned voice. Choose **Long text** for longer pasted scripts. For scanned PDFs, run OCR first; for older `.doc` files, export as DOCX or text. Review PDF reading order and any pages reported as missing text.
 
-Download the complete WAV, captions (VTT), or individual sections. **Stop** keeps completed sections in the current tab; **Generate Episode** resumes if the text and voice settings are unchanged. Keep the tab open until downloads are saved. Add music to the exported episode in your audio or video editor.
+Download the complete WAV, captions (VTT or SRT), or individual sections. **Stop** keeps completed sections in the current tab; **Generate Episode** resumes if the text and voice settings are unchanged. Keep the tab open until downloads are saved. Add music to the exported episode in your audio or video editor.
 
 ## Edit text locally
 
@@ -96,7 +99,7 @@ B: How to make a podcast entirely in the browser.
 A: Let's get started.
 ```
 
-Set the pause between speakers, generate, then download the complete WAV and speaker captions (`.vtt`). Captions follow speaker turns rather than individual words. Labels are not spoken.
+Set the pause between speakers, generate, then download the complete WAV and speaker captions (`.vtt` or `.srt`). Captions follow speaker turns. Labels are not spoken.
 
 Expand **Music bed and intro / outro** to add a local track or the last MusicGen clip generated in this page. The music loops with fades and becomes quieter under speech. Music beds use complete-recording playback, and captions include the intro offset. Files remain local and must be selected again after reloading the page.
 

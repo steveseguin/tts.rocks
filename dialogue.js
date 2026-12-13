@@ -14,11 +14,20 @@ export function parseDialogue(text, maxTurns = 100) {
     return turns;
 }
 
-export function dialogueVtt(cues) {
+export function captions(cues, format = 'vtt', preserveSpacing = false) {
+    const srt = format === 'srt';
     const time = seconds => {
         const ms = Math.round(seconds * 1000);
-        return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+        return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}${srt ? ',' : '.'}${String(ms % 1000).padStart(3, '0')}`;
     };
     const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-    return 'WEBVTT\n\n' + cues.map((cue, index) => `${index + 1}\n${time(cue.start)} --> ${time(cue.end)}\n${cue.speaker ? `<v Speaker ${cue.speaker}>` : ''}${escape(cue.text).replace(/\n+/g, ' ')}\n`).join('\n');
+    return (srt ? '' : 'WEBVTT\n\n') + cues.map((cue, index) => {
+        const speaker = cue.speaker ? (srt ? `Speaker ${cue.speaker}: ` : `<v Speaker ${cue.speaker}>`) : '';
+        const text = cue.text.replace(preserveSpacing ? /\n+/g : /\s+/g, ' ');
+        return `${index + 1}\n${time(cue.start)} --> ${time(cue.end)}\n${speaker}${srt ? text : escape(text)}\n`;
+    }).join('\n');
+}
+
+export function dialogueVtt(cues) {
+    return captions(cues, 'vtt', true);
 }

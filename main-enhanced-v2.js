@@ -5,7 +5,7 @@ import { NeuralClient } from './neural-client.js';
 import { chunksToWav } from './audio-utils.js';
 import { clearModelCache } from './model-assets.js';
 import { referenceDuration, chatterboxReference } from './reference-audio.js';
-import { parseDialogue, dialogueVtt } from './dialogue.js';
+import { parseDialogue, dialogueVtt, captions } from './dialogue.js';
 import { mixPodcast } from './audio-mix.js';
 import { installAutomation } from './automation.js';
 import { DocumentStudio } from './document-studio.js';
@@ -135,6 +135,7 @@ class TTSApp {
         document.getElementById('checkDevice').addEventListener('click', () => this.checkDevice());
         document.getElementById('gpuPreference').addEventListener('change', () => { this.stopGeneration(); this.neural.cancel(); this.computeMode = null; this.updateComputeModeDisplay(); this.saveSettings(); });
         document.getElementById('prepareModel').addEventListener('click', () => this.prepareModel());
+        document.getElementById('downloadSrt').addEventListener('click', () => this.downloadFile(new Blob([captions(this.audioCues, 'srt')], { type: 'application/x-subrip' }), this.library.filename('srt', 'podcast.srt')));
         document.getElementById('downloadCaptions').addEventListener('click', () => this.downloadFile(new Blob([dialogueVtt(this.audioCues)], { type: 'text/vtt' }), this.library.filename('vtt', 'podcast.vtt')));
         document.getElementById('deliveryPreset').addEventListener('change', event => {
             const directions = { warm: 'Speak warmly and reassuringly, with a gentle, conversational tone.', calm: 'Use calm, unhurried narration with natural pauses.', excited: 'Speak with upbeat enthusiasm and lively expression, while keeping every word clear.', news: 'Use a clear, composed newsreader delivery with precise articulation.' };
@@ -169,6 +170,7 @@ class TTSApp {
         // Sliders
         this.speedSlider.addEventListener('input', () => {
             this.speedValue.textContent = this.speedSlider.value + 'x';
+            this.updateReadingTime();
             this.saveSettings();
         });
         
@@ -485,7 +487,7 @@ class TTSApp {
         document.getElementById('refreshVoices').hidden = !['elevenlabs', 'google'].includes(engine);
         this.apiKeyInput.value = this.sessionKeys[engine] ?? this.readStorage(`tts_${engine}_key`) ?? '';
         const descriptions = {
-            kokoro: 'Six languages. Choose from 41 voices and eight English blends.',
+            kokoro: '6 languages, 41 voices and 8 blends. From 92 MB.',
             kittenmini: '15 languages. About 85 MB. WebGPU recommended.',
             kittenpico: 'Eight languages. About 10 MB per language.',
             paradee: 'English, French, Hindi and Spanish share one 8.5 MB model.',
@@ -1010,7 +1012,20 @@ class TTSApp {
             : 'Hear the first chunk while the rest is generated. Slower devices may pause between chunks. The download contains the full recording.';
     }
 
+    updateReadingTime() {
+        const output = document.getElementById('readingTime');
+        const text = this.textInput.value.trim();
+        if (!text || this.currentEngine === 'musicgen') { output.textContent = ''; return; }
+        // Approximate 150 words or 300 CJK characters per minute, before pauses.
+        const spaced = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, '');
+        const words = (spaced.match(/\S+/g) || []).length + (text.length - spaced.length) / 2;
+        const speed = this.speedSlider.disabled ? 1 : Number(this.speedSlider.value);
+        const seconds = Math.max(1, Math.round(words * 0.4 / speed));
+        output.textContent = `~${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+
     updateCharCount() {
+        this.updateReadingTime();
         const count = this.textInput.value.length;
         const limit = this.textLimit();
         this.charCount.textContent = count;
@@ -1048,7 +1063,7 @@ class TTSApp {
 
     clearText() {
         this.textInput.value = '';
-        this.updateCharCount();
+        this.textInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     async generateSpeech() {
@@ -1063,6 +1078,7 @@ class TTSApp {
         const text = this.textInput.value.trim() || (this.currentEngine === 'musicgen' ? this.textInput.placeholder : 'Welcome to TTS.Rocks! This advanced text-to-speech system can convert any text into natural-sounding speech using multiple AI engines.');
         if (text.length > this.textLimit()) { this.showStatus(`Please limit text to ${this.textLimit()} characters for this model.`, 'error'); return; }
         const engine = this.currentEngine;
+        const voice = this.library.currentName();
         const id = ++this.generationId;
         let turns;
         if (document.getElementById('scriptMode').value === 'dialogue') {
@@ -1076,7 +1092,7 @@ class TTSApp {
         this.audioCues = [];
         this.library.clearRecording();
         this.library.stopPreview();
-        document.getElementById('downloadCaptions').hidden = true;
+        document.getElementById('downloadSrt').hidden = document.getElementById('downloadCaptions').hidden = true;
         this.audioSection.style.display = 'none';
         this.downloadBtn.disabled = true;
         this.stopBtn.style.display = 'inline-block';
@@ -1148,17 +1164,16 @@ class TTSApp {
                     if (id !== this.generationId) return;
                 }
                 this.audioBlob = blob;
-                this.library.record({ audio: blob, script: text, cues: this.audioCues, engine });
-                document.getElementById('downloadCaptions').hidden = !this.audioCues.length;
+                this.library.record({ audio: blob, script: text, cues: this.audioCues, engine, voice });
+                this.showAudioOutput(this.audioPlaybackSupported);
                 this.downloadBtn.disabled = false;
                 if (this.audioPlaybackSupported) {
-                    this.audioSection.style.display = 'block';
                     try {
                         await this.waveformPlayer.loadAudio(blob);
                     } catch (_) {
                         if (id !== this.generationId) return;
                         previewAvailable = false;
-                        this.audioSection.style.display = 'none';
+                        this.showAudioOutput(false);
                         this.waveformPlayer.playPauseBtn.disabled = true;
                     }
                     if (id !== this.generationId) return;
@@ -1426,6 +1441,7 @@ class TTSApp {
     }
 
     stopGeneration() {
+        this.library?.stopPreview();
         document.getElementById('documentPlayer')?.pause();
         const wasGenerating = this.isGenerating;
         document.getElementById('livePlayback').hidden = true;
@@ -1447,6 +1463,14 @@ class TTSApp {
         this.hideInlineProgress();
         this.setButtonProgress(0);
         this.updateGenerateButtonState();
+    }
+
+    showAudioOutput(playback) {
+        const hasCues = this.audioCues.length > 0;
+        document.getElementById('downloadSrt').hidden = !hasCues;
+        document.getElementById('downloadCaptions').hidden = !hasCues;
+        this.waveformContainer.hidden = !playback;
+        this.audioSection.style.display = playback || hasCues ? 'block' : 'none';
     }
 
     downloadAudio() {

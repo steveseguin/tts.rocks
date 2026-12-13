@@ -59,7 +59,7 @@
             "Reference voice cloning with Chatterbox and Pocket TTS",
             "Local text summarization and spelling and grammar correction",
             "PDF, TXT, Markdown, DOCX and ODT document narration",
-            "Two-speaker podcasts and VTT captions",
+            "Two-speaker podcasts and VTT or SRT captions",
             "Labelled browser controls for AI assistants and browser extensions",
             "In-page JavaScript API and local CLI for Windows, macOS and Linux"
         ],
@@ -104,20 +104,20 @@
         #computeModeDisplay { margin: 1rem 0; color: var(--text-primary); line-height: 1.6; }
         .progress-canvas:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
         :root {
-            --bg-primary: #1a1a1a;
-            --bg-secondary: #2d2d2d;
-            --bg-tertiary: #242424;
-            --text-primary: #ffffff;
-            --text-secondary: #b3b3b3;
-            --text-muted: #a0a0a0;
-            --accent: #646cff;
-            --accent-hover: #747bff;
-            --button-accent: #5158d6;
-            --button-hover: #5c63df;
-            --accent-text: #b0b5ff;
+            --bg-primary: #101117;
+            --bg-secondary: #1b1d27;
+            --bg-tertiary: #14161e;
+            --text-primary: #f3f4fc;
+            --text-secondary: #c2c5d6;
+            --text-muted: #a6abc2;
+            --accent: #9096ff;
+            --accent-hover: #a6abff;
+            --button-accent: #5956d6;
+            --button-hover: #6561df;
+            --accent-text: #b2b7ff;
             --focus-ring: #c3c7ff;
             color-scheme: dark;
-            --border: #3f3f3f;
+            --border: #373a4b;
             --success: #81cf86;
             --warning: #ff9800;
             --error: #ff9290;
@@ -144,24 +144,41 @@
             padding: 2rem;
         }
 
-        header {
-            text-align: center;
-            margin-bottom: 2rem;
+        header, h1, .task-shortcuts, .card-heading, .voice-filters {
+            display: flex;
+            align-items: center;
+            gap: .75rem;
+            flex-wrap: wrap;
         }
-
-        h1 {
-            font-size: 2.5rem;
-            font-weight: 600;
-            margin-bottom: 0.5rem;
-            background: linear-gradient(135deg, var(--accent), var(--accent-hover));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+        header { justify-content: space-between; margin-bottom: 1.5rem; }
+        h1 { font-size: 1.65rem; letter-spacing: -.04em; }
+        h1 span { font-size: .9rem; color: var(--text-secondary); font-weight: 400; letter-spacing: normal; }
+        h1 svg { width: 2rem; fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
+        .icon, .card-title .icon {
+            flex: none; width: 1.125rem; height: 1.125rem;
+            stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none;
         }
-
-        .subtitle {
-            color: var(--text-secondary);
-            font-size: 1.1rem;
+        .card-title .icon { color: var(--accent); }
+        button .icon { vertical-align: -.22em; margin-right: .45rem; }
+        .card-heading { margin-bottom: .8rem; }
+        .card-heading .card-title { margin: 0 auto 0 0; }
+        .task-shortcuts { gap: .25rem; }
+        .task-shortcuts button.secondary, button.text-action {
+            background: transparent; border: none; padding: .35rem .55rem;
+            color: var(--accent-text); font-size: .875rem;
         }
+        .task-shortcuts button.secondary { color: var(--text-secondary); }
+        .task-shortcuts button.secondary:hover, button.text-action:hover { background: #2a2d3c; color: white; }
+        #clearBtn { margin-left: auto; color: var(--text-secondary); order: 1; }
+        #clearBtn .icon { margin: 0; }
+        #clearBtn:hover { color: var(--error); }
+        .form-group.script-format { flex-flow: row wrap; align-items: center; gap: 1rem; }
+        .script-format select { flex: 1; min-width: 0; }
+        #dialogueHint { width: 100%; }
+        #readingTime:not(:empty)::after { content: " · "; }
+        #text-count { font-variant-numeric: tabular-nums; }
+        .text-input-section > .text-tools button { background: transparent; }
+        .text-input-section > .text-tools button:hover { background: var(--bg-tertiary); }
 
         .main-content {
             display: grid;
@@ -172,14 +189,14 @@
         .card {
             min-width: 0;
             background: var(--bg-secondary);
-            border-radius: 12px;
-            padding: 1.5rem;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border: 1px solid #2b2e3c;
+            border-radius: 14px;
+            padding: 1.25rem;
         }
 
         .card-title {
-            font-size: 1.2rem;
-            font-weight: 500;
+            font-size: 1.1rem;
+            font-weight: 600;
             margin-bottom: 1rem;
             display: flex;
             align-items: center;
@@ -206,7 +223,7 @@
         }
 
         .text-tools button {
-            padding: 0.4rem 0.8rem;
+            padding: 0.4rem 0.65rem;
             font-size: 0.85rem;
         }
 
@@ -239,7 +256,7 @@
             grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
             gap: 1rem;
         }
-        .form-group input, .form-group select, .form-group textarea {
+        .form-group input:not([type="range"]), .form-group select, .form-group textarea {
             width: 100%;
             background: var(--bg-tertiary);
             color: var(--text-primary);
@@ -419,7 +436,7 @@
         .api-key-hint a { color: #b0b5ff; }
 
         .audio-player {
-            margin-top: 2rem;
+            margin-top: 0;
         }
 
         audio {
@@ -484,30 +501,15 @@
 
         .tabs {
             display: flex;
-            gap: 0.5rem;
-            border-bottom: 2px solid var(--border);
-            margin-bottom: 1.5rem;
+            gap: .25rem;
+            background: var(--bg-tertiary);
+            padding: .25rem;
+            border-radius: .65rem;
+            margin-bottom: 1rem;
         }
-
-        .tab {
-            padding: 0.75rem 1.5rem;
-            background: none;
-            border: none;
-            color: var(--text-secondary);
-            cursor: pointer;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s;
-        }
-
-        .tab:hover {
-            color: var(--text-primary);
-        }
-
-        .tab.active {
-            background: var(--button-accent);
-            color: #fff;
-            border-bottom-color: #fff;
-        }
+        .tab { flex: 1; min-width: 0; padding: .45rem; background: none; color: var(--text-secondary); }
+        .tab:hover { color: white; background: var(--bg-secondary); }
+        .tab.active { background: #343750; color: #e3e5ff; box-shadow: 0 1px 3px #0004; }
 
         .tab-content {
             display: none;
@@ -532,7 +534,7 @@
         }
 
         footer {
-            margin-top: 3rem;
+            margin-top: 2rem;
             text-align: center;
             color: var(--text-muted);
             padding: 2rem 0;
@@ -554,10 +556,22 @@
                 padding: 1rem;
             }
             
-            h1 {
-                font-size: 2rem;
-            }
-            
+            header { margin-bottom: .75rem; gap: .4rem; }
+            h1 { font-size: 1.4rem; }
+            h1 svg { width: 1.6rem; }
+            .task-shortcuts { width: 100%; justify-content: space-between; gap: 0; }
+            .task-shortcuts button.secondary { padding: .3rem; font-size: .8rem; }
+            .task-shortcuts .icon { display: none; }
+            .card { padding: .875rem; }
+            .card-heading { gap: .375rem; margin-bottom: .5rem; }
+            .card-heading .card-title { font-size: 1rem; }
+            .card-heading .text-action { padding-inline: .2rem; font-size: .82rem; }
+            .main-content, .text-input-section { gap: .75rem; }
+            .text-input-section .text-tools { gap: .375rem; }
+            .text-input-section .text-tools button { padding: .3rem .4rem; }
+            .script-format label { font-size: .8125rem; }
+            .tabs { margin-bottom: .65rem; }
+            #engineSettings .form-group { gap: .25rem; }
             .voice-settings {
                 grid-template-columns: minmax(0, 1fr);
             }
@@ -805,7 +819,7 @@
         button, .btnlike { min-height: 40px; }
         button, input, select, textarea { font-family: inherit; }
         textarea::placeholder, input::placeholder { color: #a8a8a8; opacity: 1; }
-        .form-group input:not([type="range"]), .form-group select, textarea { border-color: #737373; }
+        .form-group input:not([type="range"]), .form-group select, textarea { border-color: #64697f; }
         #streamingGroup { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
         #computeModeDisplay { padding: 0.75rem 1rem; border-radius: 8px; background: var(--bg-tertiary); }
         .action-buttons { flex-wrap: wrap; }
@@ -838,17 +852,63 @@
         #browser-assistant-guide h3 { font-size: 1rem; }
         #browser-assistant-guide ol { padding-left: 1.5rem; }
         #browser-assistant-guide li { margin: .5rem 0; }
-        .feature-overview { margin-top: 1rem; }
-        .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; text-align: center; }
-        .feature-grid h3 { font-size: .95rem; margin: .65rem 0 .35rem; }
-        .feature-grid p { color: var(--text-secondary); font-size: .875rem; }
-        .feature-icon { display: block; width: 56px; height: 56px; margin: 0 auto; padding: 12px; border-radius: 16px; background: var(--bg-tertiary); color: var(--accent-text); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-        .feature-grid a { color: var(--accent-text); text-underline-offset: 3px; }
-        @media (max-width: 768px) {
-            .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #currentVoice, .voice-row, .take-row, .shelf-voice {
+            display: flex; align-items: center; gap: .75rem; min-width: 0;
         }
-        .task-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin: 0 0 1.25rem; }
-        .task-shortcuts button { font-size: .875rem; padding: .55rem .85rem; }
+        #currentVoice { margin-bottom: .875rem; }
+        .tabs:has(#voice-tab-button.active) + #currentVoice { display: none; }
+        #editVoice { display: flex; align-items: center; flex: 1; text-align: left; min-width: 0; padding: .25rem; }
+        #editVoice .icon, #browseSamples .icon { margin: 0 0 0 .4rem; }
+        #editVoice span, .voice-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        #editVoice strong, .voice-info strong { display: block; color: var(--text-primary); font-size: .94rem; font-weight: 600; }
+        #editVoice small, .voice-info small, #voiceCount { font-size: .825rem; color: var(--text-muted); font-weight: 400; }
+        .sample-play {
+            background: #323552;
+            padding: 0; border-radius: 50%; flex: none; width: 42px; height: 42px;
+            display: grid; place-items: center;
+            background: color-mix(in srgb, var(--sample-color, var(--accent)) 16%, transparent);
+            color: var(--sample-color, var(--accent-text));
+        }
+        .sample-play::before { content: ""; border: 7px solid transparent; border-left: 11px solid; border-right: 0; margin-left: 3px; }
+        .sample-play:hover, .sample-play[aria-pressed=true] { background: var(--button-accent); color: white; }
+        .sample-play[aria-pressed=true]::before { width: 12px; height: 12px; margin: 0; border: 0; background: currentColor; }
+        #sampleShelf { margin: 1.25rem 0 1.75rem; }
+        #sampleShelf .card-heading { margin-bottom: .5rem; }
+        #featuredVoices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .875rem; }
+        .shelf-voice { background: var(--bg-secondary); padding: 1rem; border: 1px solid #2b2e3c; border-radius: .8rem; }
+        .shelf-voice:nth-child(2) { --sample-color: #73dfcb; }
+        .shelf-voice:nth-child(3) { --sample-color: #ffbe90; }
+        .shelf-voice:nth-child(4) { --sample-color: #cfabff; }
+        .shelf-voice .text-action { padding: .35rem; }
+        .library-dialog[open] { display: flex; flex-direction: column; gap: .875rem; }
+        .library-dialog { margin: auto; width: min(640px, calc(100vw - 1.25rem)); max-height: 90vh; max-height: 90dvh;
+            padding: 1.25rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-secondary); color: var(--text-primary); }
+        .library-dialog::backdrop { background: #050614bf; }
+        body:has(.library-dialog[open]) { overflow: hidden; }
+        .library-dialog button.secondary { padding: .4rem .8rem; }
+        .library-dialog button[aria-pressed=true].secondary { border-color: var(--accent); color: var(--accent-text); background: #313454; }
+        #voiceDialog { height: min(750px, 90vh); height: min(750px, 90dvh); }
+        .voice-filters { gap: .5rem; }
+        #voiceSearch, #voiceLanguage { min-width: 0; flex: 1; font-size: 1rem; background: var(--bg-tertiary); color: var(--text-primary);
+            border: 1px solid #64697f; border-radius: 6px; padding: .6rem; }
+        #voiceSearch { flex: 1.75; }
+        @media (max-height: 420px) { .library-dialog .library-items { flex: 0 0 auto; } }
+        #voiceCount { margin-left: auto; }
+        #catalogStatus:empty { display: none; }
+        .library-items { overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
+        .library-items > div { padding: .75rem .2rem; border-bottom: 1px solid var(--border); }
+        .voice-row { content-visibility: auto; contain-intrinsic-size: auto 46px; }
+        .voice-row .favorite { font-size: 1.35rem; padding: .3rem; color: var(--text-secondary); width: 40px; }
+        .voice-row .favorite[aria-pressed=true] { color: #ffce74; }
+        .voice-row button:focus-visible, .take-row button:focus-visible { outline-offset: -3px; }
+        .take-row { flex-wrap: wrap; }
+        .take-row audio { width: 100%; margin: 0; height: 44px; }
+        .take-row small { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+        #clearTakes { align-self: flex-end; }
+        #takeStatus:empty { display: none; }
+        .take-row .voice-info { flex-basis: 160px; }
+        #waveformPlayerContainer:not([hidden]) + #captionButtons:has(button:not([hidden])) { margin-top: .875rem; }
+
         #exportOptions { margin-top: 1rem; }
         #exportOptions > summary, #savedVoices > summary { font-size: .875rem; color: var(--text-secondary); }
         #exportOptions .form-group, #savedVoices .form-group { margin-top: .75rem; }
@@ -888,7 +948,7 @@
         }
         @media (max-width: 480px) {
             .action-buttons > button { flex: 1 1 100px; padding-inline: 0.75rem; }
-            .action-buttons > #generateBtn { flex-basis: 100%; }
+            .main-content .action-buttons:has(#stopBtn[style*="inline-block"]) #generateBtn { flex-basis: 100%; }
             .player-footer { gap: 1rem; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -931,7 +991,14 @@
 
         .integration-card { padding: 1rem 1.5rem; }
         .integration-card .caption-summary .card-title { margin: 0; font-size: 1rem; }
-        .editor-footer { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+        .editor-footer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+        #text-count { margin-left: auto; }
+        #previewSelection { padding: .25rem; }
+        #previewSelection::before { content: ""; display: inline-block; margin-right: .35rem; border: .3rem solid transparent; border-right: 0; border-left: .45rem solid; }
+        #previewSelection[aria-pressed=true]::before { border: 0; width: .55rem; height: .55rem; background: currentColor; }
+        @media (max-width: 480px) {
+            #previewSelection { order: 1; flex-basis: 100%; background: var(--bg-tertiary); }
+        }
         .inline-help { max-width: 70%; font-size: .85rem; color: var(--text-secondary); }
         .document-chip { display: flex; align-items: center; gap: .75rem; font-size: .85rem; color: var(--text-secondary); }
         .document-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -941,11 +1008,88 @@
         #documentResults h3 { font-size: 1rem; margin-bottom: .5rem; }
         #documentResults .text-tools { margin: .75rem 0; }
         #documentResults details { font-size: .85rem; color: var(--text-secondary); }
-        #textInput { min-height: 200px; }
+        #textInput { min-height: 180px; line-height: 1.6; }
+        .main-content .action-buttons { margin-top: 1rem; gap: .6rem; }
+        .main-content .action-buttons button { padding-inline: .5rem; }
+        #stopBtn { flex: 0 0 auto; }
+        #generateBtn { font-weight: 600; min-height: 46px; }
+        #generateBtn:not(:disabled)::before { content: ""; display: inline-block; margin-right: .55rem;
+            border: .38rem solid transparent; border-left: .6rem solid; border-right: 0; }
+        #generateBtn:disabled.loading { opacity: 1; }
+        #generateBtn.loading::before { background: var(--button-accent); }
+        #statusMessage { padding: .65rem .85rem; font-size: .875rem; overflow-wrap: anywhere; }
+        @media (min-width: 769px) {
+            .waveform-player { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1rem; padding: 1rem; }
+            .waveform-container { grid-column: 1 / -1; grid-row: 2; height: 86px; margin: 0; }
+            .player-controls { margin: 0; }
+            .player-footer { justify-content: end; }
+        }
+        @media (max-width: 1080px) {
+            #featuredVoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 768px) {
+            #textInput { min-height: 126px; padding: .7rem; }
+            #currentVoice { margin-bottom: .4rem; }
+            #text-count { font-size: .8rem; }
+            .text-input-section { gap: .5rem; }
+            .main-content .action-buttons { margin-top: .7rem; }
+            .form-group.script-format { gap: .5rem; }
+            .card-heading { margin-bottom: .25rem; }
+            #engineSettings label[for="engineSelect"] { position: absolute; clip-path: inset(50%); }
+            .tab { padding-block: .4rem; }
+            .sample-play, .voice-row .favorite, .voice-row .text-action { min-width: 44px; }
+            #exportOptions { margin-top: .6rem; }
+            #exportOptions summary, .inline-help summary { min-height: 0; padding: .35rem 0; }
+            #featuredVoices { gap: .5rem; }
+            .shelf-voice { flex-wrap: wrap; padding: .7rem; gap: .5rem; }
+            .library-dialog { padding: .875rem; gap: .625rem; }
+            .voice-row { gap: .45rem; }
+            .sample-play { width: 44px; height: 44px; }
+            .waveform-player { padding: .875rem; }
+            .waveform-container { height: 84px; }
+        }
+        @media (max-width: 540px) {
+            .container { padding: .75rem; }
+            #featuredVoices { grid-template-columns: 1fr; }
+            .shelf-voice { gap: .75rem; }
+            #captionButtons button { flex: auto; text-align: left; }
+            .task-shortcuts button.secondary { padding-inline: .1rem; }
+            #voiceSearch { flex-basis: 100%; }
+            #openTakes:not([hidden]) + #openProjects .icon { display: none; }
+        }
+        @media (max-width: 405px) {
+            .text-input-section .text-tools .secondary .icon { display: none; }
+        }
+        @media (max-width: 380px) {
+            .card-heading .icon { display: none; }
+            .task-shortcuts button.secondary { font-size: .76rem; }
+            .card-heading .card-title { font-size: .92rem; }
+        }
+        @media (max-width: 355px) {
+            .text-input-section > .text-tools button { font-size: .8rem; padding-inline: .3rem; }
+            .task-shortcuts { display: grid; grid-template-columns: 1fr 1fr; }
+            .task-shortcuts button.secondary { background: var(--bg-secondary); }
+            .script-format label { max-width: 5rem; }
+            .take-row .voice-info { flex-basis: 100%; }
+        }
+        #advanced-tab > .form-group { margin-bottom: 1rem; }
+        #advanced-tab .range-container { min-height: 2rem; }
         #advanced-tab #streamingGroup { border: 0; margin: 0 0 1rem; padding: 0; }
-        @media (min-width: 1000px) {
+        @media (min-width: 769px) {
             .main-content { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 1.5rem; }
-            #audioSection, #statusMessage { grid-column: 1 / -1; }
+            #audioSection { grid-column: 1 / -1; }
+            .main-content > .card:first-child { min-height: 430px; display: flex; flex-direction: column; }
+            .text-input-section { flex: 1; }
+            #textInput { flex: auto; }
+        }
+        @media (min-width: 769px) and (max-width: 999px) {
+            .container { padding: 1rem; }
+            .main-content { gap: 1rem; }
+            .main-content > .card { padding: 1rem; }
+            .card-heading { gap: .25rem; }
+            .card-heading button.text-action { padding-inline: .25rem; }
+            .task-shortcuts button.secondary { padding-inline: .4rem; }
+            .main-content .action-buttons:has(#stopBtn[style*="inline-block"]) #generateBtn { flex-basis: 100%; }
         }
         #localTextDialog { margin: auto; width: min(600px, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; padding: 1.25rem; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); color: var(--text-primary); }
         #localTextDialog::backdrop { background: rgba(0, 0, 0, .65); }
@@ -962,38 +1106,39 @@
     <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="container" role="main" id="main-content" tabindex="-1">
         <header>
-            <h1>🎙️ TTS.Rocks — AI Text to Speech</h1>
-            <p class="subtitle">Free text to speech, local voice cloning and summarization.</p>
+            <h1>
+                <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 15v6m6-12v18m6-24v30m6-22v14m6-18v22m6-15v8"/></svg>
+                TTS.Rocks
+                <span>Free text to speech</span>
+            </h1>
+            <nav class="task-shortcuts" aria-label="Start a recording">
+                <button class="secondary" id="taskVoiceover" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4"/></svg>Voiceover</button>
+                <button class="secondary" id="taskDocument" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4"/></svg><span>Read a document</span></button>
+                <button class="secondary" id="taskClone" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Clone a voice</span></button>
+                <button class="secondary" id="taskSummarize" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h9M3 10h6M3 15h12M3 20h9M17 2l1.5 4.5L23 8l-4.5 1.5L17 14l-1.5-4.5L11 8l4.5-1.5z"/></svg>Summarize</button>
+            </nav>
         </header>
-
-        <nav class="task-shortcuts" aria-label="Start a recording">
-            <button class="secondary" id="taskVoiceover" disabled>Voiceover</button>
-            <button class="secondary" id="taskDocument" disabled>Read a document</button>
-            <button class="secondary" id="taskClone" disabled>Clone a voice</button>
-            <button class="secondary" id="taskSummarize" disabled>Summarize</button>
-        </nav>
 
         <div class="main-content">
             <!-- Text Input Section -->
             <div class="card">
-                <h2 class="card-title" id="text-input-title">
-                    <svg viewBox="0 0 24 24"><path d="M14,17H7V15H14M17,13H7V11H17M17,9H7V7H17M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3Z"/></svg>
-                    Text Input
-                </h2>
-                
+                <div class="card-heading">
+                    <h2 class="card-title" id="text-input-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6V4h16v2M12 4v16M8 20h8"/></svg>Text Input</h2>
+                    <button id="openTakes" class="text-action" aria-haspopup="dialog" aria-controls="takesDialog" hidden>Recent takes</button>
+                    <button id="openProjects" class="text-action" aria-haspopup="dialog" aria-controls="projectDialog" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a1 1 0 0 1 1-1h6l2 2h10a1 1 0 0 1 1 1v11H2zM3 10h18"/></svg>Projects</button>
+                </div>
                 <div class="text-input-section">
                     <input type="file" id="documentFile" accept=".pdf,.txt,.md,.markdown,.docx,.odt" aria-label="Read a document" hidden>
                     <div class="text-tools" role="group" aria-label="Text tools">
-                        <button class="secondary" id="uploadDocument" title="Import PDF, TXT, Markdown, DOCX or ODT">Upload file</button>
+                        <button class="secondary" id="uploadDocument" title="Import PDF, TXT, Markdown, DOCX or ODT"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v5h16v-5M12 3v12M7 8l5-5 5 5"/></svg>Upload file</button>
                         <button class="secondary" id="useDocumentText" title="Use up to 100,000 characters">Long text</button>
                         <button class="secondary" id="cancelDocumentImport" hidden>Cancel import</button>
-                        <button class="secondary" id="clearBtn">Clear text</button>
-                        <button class="secondary" id="openProjects" aria-haspopup="dialog" aria-controls="projectDialog" disabled>Projects</button>
-                        <button class="secondary" id="localTextBtn" aria-haspopup="dialog" aria-controls="localTextDialog" title="Summarize text or fix spelling and grammar locally">Local AI</button>
+                        <button class="secondary" id="localTextBtn" aria-haspopup="dialog" aria-controls="localTextDialog" title="Summarize text or fix spelling and grammar locally"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l1.75 5.25L21 11l-5.25 1.75L14 18l-1.75-5.25L7 11l5.25-1.75zM5 3v4M3 5h4M6 16v5M3.5 18.5h5"/></svg>Local AI</button>
                         <button class="secondary" id="summarizeBtn" style="display:none">
                             <span class="ai-badge">AI</span> Summarize
                         </button>
                         <button class="secondary" id="translateBtn" title="Translate to the language selected in Voice" hidden>Translate</button>
+                        <button class="text-action" id="clearBtn" title="Clear text" aria-label="Clear text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3M10 10v7M14 10v7"/></svg></button>
                         <button class="secondary" id="detectLangBtn" style="display:none">
                             <span class="ai-badge">AI</span> Detect Language
                         </button>
@@ -1008,7 +1153,7 @@
                     </div>
                     <p class="api-key-hint" id="documentProgress" role="status" aria-live="polite" hidden></p>
                     <textarea id="textInput" aria-labelledby="text-input-title" aria-describedby="text-count" placeholder="Type or paste your text here."></textarea>
-                    <div class="form-group">
+                    <div class="form-group script-format">
                         <label for="scriptMode">Recording format</label>
                         <select id="scriptMode"><option value="narration">Single voice</option><option value="dialogue">Two speakers (A:/B:)</option><option value="alternating" id="alternateNarrators" disabled hidden>Alternate narrators</option></select>
                         <div id="dialogueHint" class="api-key-hint" hidden>Start each turn with A: or B:. Set both voices in the Voice tab. Speaker labels are not spoken.</div>
@@ -1019,14 +1164,16 @@
                             <p class="api-key-hint">PDF, TXT, Markdown, DOCX or ODT. Up to 25 MB and 100,000 characters. Files stay on your device. Scanned PDFs need OCR first.</p>
                             <p class="api-key-hint">Keep this tab open to resume generation and save your audio.</p>
                         </details>
-                        <div class="character-count" id="text-count"><span id="charCount">0</span> / <span id="charLimit">5000</span></div>
+                        <button id="previewSelection" class="text-action" hidden title="Hear selected text locally. The model downloads on first use.">Preview selection</button>
+                        <div class="character-count" id="text-count"><span id="readingTime" title="Estimated speaking time at the selected speed"></span><span id="charCount">0</span> / <span id="charLimit">5000</span></div>
                     </div>
                     <section id="documentResults" aria-label="Document recording" hidden>
                         <h3>Your episode</h3>
                         <audio id="documentPlayer" controls preload="metadata" aria-label="Play document episode" style="width:100%"></audio>
                         <div class="text-tools">
                             <button id="documentDownload_wav" class="secondary" disabled>Download WAV</button>
-                            <button id="documentDownload_vtt" class="secondary" disabled>Captions</button>
+                            <button id="documentDownload_vtt" class="secondary" disabled>Captions (.vtt)</button>
+                            <button id="documentDownload_srt" class="secondary" disabled>Captions (.srt)</button>
                             <button id="documentDownload_txt" class="secondary">Script</button>
                         </div>
                         <details><summary>Sections</summary><div id="documentSections" class="text-tools"></div></details>
@@ -1036,17 +1183,22 @@
 
             <!-- Voice Settings -->
             <div class="card">
-                <h2 class="card-title" id="voice-settings-title">
-                    <svg viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
-                    Voice Settings
-                </h2>
-
+                <div class="card-heading">
+                    <h2 class="card-title" id="voice-settings-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zM13 15h4v4h-4z"/></svg>Voice Settings</h2>
+                    <button id="browseVoices" class="text-action" aria-haspopup="dialog" aria-controls="voiceDialog" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0"/></svg>Browse voices</button>
+                </div>
                 <div class="tabs" role="tablist" aria-label="Voice settings">
                     <button class="tab active" data-tab="engine" id="engine-tab-button" role="tab" aria-controls="engine-tab" aria-selected="true" tabindex="0">Engine</button>
                     <button class="tab" data-tab="voice" id="voice-tab-button" role="tab" aria-controls="voice-tab" aria-selected="false" tabindex="-1">Voice</button>
                     <button class="tab" data-tab="advanced" id="advanced-tab-button" role="tab" aria-controls="advanced-tab" aria-selected="false" tabindex="-1">Advanced</button>
                 </div>
 
+                <div id="currentVoice" hidden>
+                    <button class="sample-play" id="hearCurrent" hidden></button>
+                    <button class="text-action" id="editVoice" aria-controls="voice-tab">
+                        <span><strong id="currentName"></strong><small id="currentLanguage"></small></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                    </button>
+                </div>
                 <div class="tab-content active" id="engine-tab" role="tabpanel" aria-labelledby="engine-tab-button">
                     <div class="voice-settings" id="engineSettings">
                         <div class="form-group">
@@ -1220,15 +1372,22 @@
                         <button class="secondary" id="checkDevice">Check this device</button>
                     </div>
                     <div id="deviceDetails" class="api-key-hint" role="status"></div>
-                        <div class="form-group" id="streamingGroup" hidden>
-                            <label for="streamSpeech">Start playback</label>
-                            <select id="streamSpeech" aria-describedby="streamingHint">
-                                <option value="off">When the full recording is ready</option>
-                                <option value="on" selected>As audio arrives (lower latency)</option>
-                            </select>
-                            <div class="api-key-hint" id="streamingHint">Hear the first chunk while the rest is generated. Slower devices may pause between chunks. The download contains the full recording.</div>
+                    <div class="form-group">
+                        <label for="speedSlider">Speed</label>
+                        <div class="range-container">
+                            <input type="range" id="speedSlider" min="0.5" max="2" step="0.1" value="1">
+                            <span class="range-value" id="speedValue">1.0x</span>
                         </div>
-                <div id="computeModeDisplay" role="status" aria-live="polite" class="api-key-hint"></div>
+                    </div>
+                    <div class="form-group" id="streamingGroup" hidden>
+                        <label for="streamSpeech">Start playback</label>
+                        <select id="streamSpeech" aria-describedby="streamingHint">
+                            <option value="off">When the full recording is ready</option>
+                            <option value="on" selected>As audio arrives (lower latency)</option>
+                        </select>
+                        <div class="api-key-hint" id="streamingHint">Hear the first chunk while the rest is generated. Slower devices may pause between chunks. The download contains the full recording.</div>
+                    </div>
+                    <div id="computeModeDisplay" role="status" aria-live="polite" class="api-key-hint"></div>
                     <div class="voice-settings">
                         <div id="localModelSettings" hidden>
                             <div class="form-group">
@@ -1295,14 +1454,6 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label for="speedSlider">Speed</label>
-                            <div class="range-container">
-                                <input type="range" id="speedSlider" min="0.5" max="2" step="0.1" value="1">
-                                <span class="range-value" id="speedValue">1.0x</span>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
                             <label for="pitchSlider">Pitch</label>
                             <div class="range-container">
                                 <input type="range" id="pitchSlider" min="0.5" max="2" step="0.1" value="1">
@@ -1360,6 +1511,7 @@
                     <label for="liveVolume">Volume <input id="liveVolume" type="range" min="0" max="100" value="100"></label>
                     <span class="api-key-hint">Speech generation continues while playback is paused.</span>
                 </div>
+                <div id="statusMessage" class="status-message" role="status" aria-live="polite" aria-atomic="true"></div>
                 <details id="exportOptions">
                     <summary>Save &amp; export</summary>
                     <div class="form-group"><label for="exportName">Recording name</label><input id="exportName" maxlength="80" placeholder="Automatic filename"></div>
@@ -1376,14 +1528,23 @@
                     Audio Output
                 </h2>
                 <div id="waveformPlayerContainer"></div>
-                <button id="downloadCaptions" class="secondary" hidden>Download captions (.vtt)</button>
+                <div class="text-tools" id="captionButtons">
+                    <button id="downloadCaptions" class="secondary" hidden>Download captions (.vtt)</button>
+                    <button id="downloadSrt" class="secondary" hidden>Download captions (.srt)</button>
+                </div>
                 <!-- Hidden audio element - NEVER used for playback -->
                 <audio id="audioPlayer" style="display:none !important; visibility:hidden !important; position:absolute !important; left:-9999px !important;" aria-hidden="true"></audio>
             </div>
 
-            <!-- Status Messages -->
-            <div id="statusMessage" class="status-message" role="status" aria-live="polite" aria-atomic="true"></div>
         </div>
+
+        <section id="sampleShelf" aria-labelledby="samples-title">
+            <div class="card-heading">
+                <h2 id="samples-title" class="card-title">Voice samples</h2>
+                <button id="browseSamples" class="text-action" aria-haspopup="dialog" aria-controls="voiceDialog" disabled>All samples<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+            </div>
+            <div id="featuredVoices"></div>
+        </section>
 
         <section class="card integration-card" aria-labelledby="automation-title" style="margin-top:1rem">
           <details id="automationPanel">
@@ -1486,34 +1647,9 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
           </details>
         </div>
 
-        <section class="card feature-overview" aria-label="Things you can create">
-            <div class="feature-grid">
-                <div>
-                    <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H5v18h7M13 3v6h6M13 3l6 6M8 8h2M8 12h3M8 16h2M15 14v5M18 12v9M21 15v3"/></svg>
-                    <h3>Narration</h3>
-                    <p>Turn text and documents into downloadable speech.</p>
-                </div>
-                <div>
-                    <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8M1 7v6M23 7v6"/></svg>
-                    <h3>Voice cloning</h3>
-                    <p>Clone your own voice from a short recording, locally.</p>
-                </div>
-                <div>
-                    <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 2 1.5 4.5L22 8l-4.5 1.5L16 14l-1.5-4.5L10 8l4.5-1.5ZM3 5h4M3 12h5M3 17h12M3 21h9M19 17v4M17 19h4"/></svg>
-                    <h3>Local AI</h3>
-                    <p>Summarize and polish your text before recording.</p>
-                </div>
-                <div>
-                    <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="15" rx="3"/><path d="M12 2v4M8 11v2M16 11v2M8 17h8M1 11v5M23 11v5"/></svg>
-                    <h3>Automation</h3>
-                    <p>Generate audio with agents or scripts using the <a href="./automation.md">automation guide</a>.</p>
-                </div>
-            </div>
-        </section>
-
         <footer role="contentinfo">
             <p>Built with <span aria-label="love">❤️</span> by <a href="https://github.com/steveseguin" target="_blank" rel="noopener">Steve Seguin</a></p>
-            <p>Open source and free forever | <a href="https://github.com/steveseguin/tts.rocks" target="_blank" rel="noopener">GitHub</a> | <a href="https://vdo.ninja" rel="noopener">VDO.Ninja</a> | <a href="https://caption.ninja" rel="noopener">Caption.Ninja</a> | <a href="https://discord.vdo.ninja" target="_blank" rel="noopener">Discord Support</a></p>
+            <p>Open source and free forever | <a href="./automation.md">Automation guide</a> | <a href="https://github.com/steveseguin/tts.rocks" target="_blank" rel="noopener">GitHub</a> | <a href="https://vdo.ninja" rel="noopener">VDO.Ninja</a> | <a href="https://caption.ninja" rel="noopener">Caption.Ninja</a> | <a href="https://discord.vdo.ninja" target="_blank" rel="noopener">Discord Support</a></p>
         </footer>
     </div>
 
@@ -1708,6 +1844,35 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         apply(paramsFromURL());
     })();
     </script>
+    <dialog id="voiceDialog" class="library-dialog" aria-labelledby="voiceDialogTitle">
+        <div class="local-text-header">
+            <h2 id="voiceDialogTitle">Local voices</h2>
+            <button class="secondary" id="closeVoices">Close</button>
+        </div>
+        <div class="voice-filters">
+            <input type="search" id="voiceSearch" aria-label="Search voices" placeholder="Search by voice or engine">
+            <select id="voiceLanguage" aria-label="Filter by language"><option value="">All languages</option></select>
+        </div>
+        <div class="voice-filters">
+            <button class="secondary" id="samplesOnly" aria-pressed="false" title="Listen without downloading a model">Samples</button>
+            <button class="secondary" id="favoritesOnly" aria-pressed="false" title="Show starred voices">Favorites</button>
+            <span id="voiceCount" role="status"></span>
+        </div>
+        <p class="api-key-hint" id="catalogStatus" role="status"></p>
+        <div class="library-items" id="voiceResults" role="list" aria-label="Local voices"></div>
+    </dialog>
+
+    <dialog id="takesDialog" class="library-dialog" aria-labelledby="takesTitle">
+        <div class="local-text-header">
+            <h2 id="takesTitle">Recent takes</h2>
+            <button class="secondary" id="closeTakes">Close</button>
+        </div>
+        <p class="api-key-hint">Up to five recordings in this tab. Download the ones you want to keep before reloading.</p>
+        <div class="library-items" id="takeList"></div>
+        <p id="takeStatus" class="api-key-hint" role="status"></p>
+        <button class="text-action" id="clearTakes">Clear history</button>
+    </dialog>
+
     <dialog id="projectDialog" aria-labelledby="projectTitle" aria-describedby="projectHelp">
         <div class="local-text-header"><h2 id="projectTitle">Projects</h2><button id="closeProjects" class="secondary">Close</button></div>
         <p id="projectHelp" class="api-key-hint">Saved in this browser. Download important recordings before clearing site data. Projects do not include API keys, reference voices or music files.</p>
