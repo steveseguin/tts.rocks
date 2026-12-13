@@ -1,5 +1,5 @@
 import { ChatterboxModel, AutoTokenizer, Tensor, env } from './thirdparty/neural/chatterbox-runtime.js';
-import { splitText, chunksToWav, joinAudio } from './audio-utils.js';
+import { speechChunks, makePronouncer, chunksToWav, joinAudio } from './audio-utils.js';
 
 env.allowLocalModels = false;
 env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
@@ -50,14 +50,15 @@ self.onmessage = async ({ data: { id, type, options } }) => {
             try { speaker = await model.encode_speech(tensor); referenceKey = hash; }
             finally { tensor.dispose(); }
         }
-        const sentences = splitText(options.text, Math.min(180, Number(options.chunkSize) || 180));
+        const sentences = speechChunks(options.text, Math.min(180, Number(options.chunkSize) || 180), makePronouncer(options.pronunciations));
         const chunks = [], pauses = [], cues = [];
         const sampleRate = 24000;
         const started = performance.now();
         let sampleOffset = 0, generatedSamples = 0;
         for (let index = 0; index < sentences.length; index++) {
             progress({ message: `Generating part ${index + 1} of ${sentences.length}…`, percent: index / sentences.length * 100 });
-            const inputs = tokenizer(sentences[index]);
+            const sentence = sentences[index];
+            const inputs = tokenizer(sentence.text);
             let output, ended = false, tokens = 0;
             try {
                 output = await model.generate({ ...inputs, ...speaker, exaggeration: options.exaggeration ?? 0.5, max_new_tokens: 512,
@@ -74,7 +75,9 @@ self.onmessage = async ({ data: { id, type, options } }) => {
                 chunks.push(audio);
                 const pause = index < sentences.length - 1 ? options.pauseMs || 0 : 0;
                 pauses.push(pause);
-                cues.push({ text: sentences[index], start: sampleOffset / sampleRate, end: (sampleOffset + audio.length) / sampleRate });
+                const end = (sampleOffset + audio.length) / sampleRate;
+                if (sentence.caption === '') cues.at(-1).end = end;
+                else cues.push({ text: sentence.caption ?? sentence.text, start: sampleOffset / sampleRate, end });
                 sampleOffset += audio.length + Math.round(sampleRate * pause / 1000);
                 generatedSamples += audio.length;
                 const metrics = { device, dtype, duration: generatedSamples / sampleRate, seconds: (performance.now() - started) / 1000 };

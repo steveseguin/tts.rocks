@@ -81,6 +81,10 @@ export class StudioLibrary {
         this.engineNames = new Map(Array.from(app.engineSelect.options, option => [option.value, option.text]));
         this.languages = new Map(Array.from(app.languageSelect.options, option => [baseLanguage(option.value), option.text.split(' (')[0]]));
         this.showFeatured();
+        el('openPronunciations').addEventListener('click', () => this.openPronunciations());
+        el('addPronunciation').addEventListener('click', () => this.addPronunciation().focus());
+        el('savePronunciations').addEventListener('click', () => this.savePronunciations());
+        el('cancelPronunciations').addEventListener('click', () => el('pronunciationDialog').close());
         el('editVoice').addEventListener('click', () => {
             app.switchTab(el('voice-tab-button'));
             app.voiceSelect.focus();
@@ -88,9 +92,13 @@ export class StudioLibrary {
         el('browseVoices').addEventListener('click', () => this.openVoices(false));
         el('browseSamples').addEventListener('click', () => this.openVoices(true));
         el('closeVoices').addEventListener('click', () => el('voiceDialog').close());
+        el('compareVoices').addEventListener('click', () => this.toggleComparison(!this.pair));
+        el('compareText').addEventListener('input', () => this.clearComparisonAudio());
+        el('renderPair').addEventListener('click', () => this.generatePair());
         el('voiceDialog').addEventListener('close', () => {
             this.stopPreview();
-            if (el('catalogStatus').textContent) this.catalog = null;
+            if (this.pair) this.toggleComparison(false);
+            if (this.catalogIncomplete) this.catalog = null;
         });
         for (const id of ['voiceSearch', 'voiceLanguage']) el(id).addEventListener('input', () => this.filterVoices());
         for (const id of ['samplesOnly', 'favoritesOnly']) el(id).addEventListener('click', () => {
@@ -166,13 +174,63 @@ export class StudioLibrary {
             this.app.showStatus(message, 'error');
         } finally { this.busy = false; this.app.updateGenerateButtonState(); }
     }
+    openPronunciations() {
+        this.stopPreview();
+        const input = this.app.textInput;
+        const selected = input.value.slice(input.selectionStart, input.selectionEnd).trim();
+        const entries = this.app.settings.pronunciations || [];
+        el('pronunciationRows').replaceChildren();
+        for (const [word, spoken] of entries) this.addPronunciation(word, spoken);
+        const addSelection = selected && selected.length <= 80 && !selected.includes('\n') && !entries.some(([word]) => word === selected);
+        if (!entries.length || addSelection) this.addPronunciation(addSelection ? selected : '');
+        el('pronunciationDialog').showModal();
+        if (addSelection) el('pronunciationRows').lastElementChild.querySelectorAll('input')[1].focus();
+    }
+    addPronunciation(word = '', spoken = '') {
+        const row = document.createElement('div');
+        for (const [name, value, example, limit] of [['As written', word, 'VDO.Ninja', 80], ['Say as', spoken, 'Video Ninja', 120]]) {
+            const label = document.createElement('label');
+            label.textContent = name;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.maxLength = limit;
+            input.value = value;
+            input.placeholder = example;
+            input.addEventListener('input', () => input.setCustomValidity(''));
+            label.append(input);
+            row.append(label);
+        }
+        row.append(button('Remove', 'text-action', () => row.remove()));
+        el('pronunciationRows').append(row);
+        return row.querySelector('input');
+    }
+    savePronunciations() {
+        const entries = new Map();
+        for (const row of el('pronunciationRows').children) {
+            const [word, spoken] = row.querySelectorAll('input');
+            const from = word.value.trim(), to = spoken.value.trim();
+            if (!from && !to) continue;
+            word.setCustomValidity(!from ? 'Enter a word or phrase.' : entries.has(from) ? 'This entry already exists.' : '');
+            spoken.setCustomValidity(to ? '' : 'Enter how to pronounce it.');
+            if (!word.reportValidity() || !spoken.reportValidity()) return;
+            entries.set(from, to);
+        }
+        this.app.settings.pronunciations = [...entries];
+        this.app.saveSettings();
+        this.refresh();
+        el('pronunciationDialog').close();
+    }
     filename(extension, fallback) {
         return el('exportName').value.trim() ? `${safeName(el('exportName').value)}.${extension}` : fallback;
     }
     refresh() {
         const busy = this.working();
         this.updateSelection();
-        for (const id of ['browseVoices', 'browseSamples', 'hearCurrent', 'openTakes', 'taskVoiceover', 'taskDocument', 'taskClone', 'taskSummarize', 'openProjects', 'saveProject', 'saveProjectCopy', 'saveReference']) el(id).disabled = busy;
+        const count = this.app.settings.pronunciations?.length;
+        el('openPronunciations').hidden = !narrationEngines.includes(this.app.currentEngine);
+        const label = count ? `Pronunciation (${count})` : 'Pronunciation';
+        if (el('openPronunciations').textContent !== label) el('openPronunciations').textContent = label;
+        for (const id of ['openPronunciations', 'savePronunciations', 'browseVoices', 'browseSamples', 'hearCurrent', 'openTakes', 'taskVoiceover', 'taskDocument', 'taskClone', 'taskSummarize', 'openProjects', 'saveProject', 'saveProjectCopy', 'saveReference']) el(id).disabled = busy;
         for (const id of ['loadProject', 'deleteProject']) el(id).disabled = busy || !el('projectList').value;
         for (const id of ['loadReference', 'deleteReference']) el(id).disabled = busy || !el('savedReference').value;
         el('downloadBundle').disabled = busy || !this.recording;
@@ -300,7 +358,7 @@ export class StudioLibrary {
         app.stopGeneration();
         const id = ++app.generationId;
         this.previewId = id;
-        const options = app.neuralOptions(text);
+        const options = app.studioOptions(text);
         app.isGenerating = true;
         app.requestController = new AbortController();
         app.stopBtn.style.display = 'inline-block';
@@ -387,13 +445,17 @@ export class StudioLibrary {
         use.setAttribute('aria-label', `Use ${voice.name} with ${this.engineNames.get(voice.engine)}`);
         return use;
     }
-    async useVoice({ engine, id, locale: region }, language) {
-        const app = this.app;
-        this.stopPreview();
-        const locales = Array.from(app.languageSelect.options);
-        const locale = locales.find(option => option.value.toLowerCase() === region)
+    localeFor(voice, language) {
+        const locales = Array.from(this.app.languageSelect.options);
+        return locales.find(option => option.value.toLowerCase() === voice.locale)
             || locales.find(option => option.selected && baseLanguage(option.value) === language)
             || locales.find(option => baseLanguage(option.value) === language);
+    }
+    async useVoice(voice, language) {
+        const { engine, id } = voice;
+        const app = this.app;
+        this.stopPreview();
+        const locale = this.localeFor(voice, language);
         if (!locale) throw new Error('This language is unavailable.');
         if (engine === 'kokoro') await app.initializeKokoro();
         if (app.currentEngine !== engine) {
@@ -413,6 +475,107 @@ export class StudioLibrary {
         app.switchTab(el(el('scriptMode').value === 'narration' ? 'engine-tab-button' : 'voice-tab-button'));
         el('voice-settings-title').scrollIntoView({ block: 'nearest' });
     }
+    clearComparisonAudio() {
+        for (const audio of el('comparePair').querySelectorAll('audio')) {
+            audio.pause();
+            URL.revokeObjectURL(audio.src);
+            audio.remove();
+        }
+        el('catalogStatus').textContent = '';
+    }
+    toggleComparison(enabled) {
+        if (this.comparisonId === this.app.generationId) this.app.stopGeneration();
+        this.stopPreview();
+        this.pair = enabled ? [null, null] : null;
+        const input = this.app.textInput;
+        const selected = input.value.slice(input.selectionStart, input.selectionEnd).trim();
+        el('compareText').value = enabled ? (selected || input.value.trim()).slice(0, 500).replace(/[\uD800-\uDBFF]$/, '') : '';
+        el('compareVoices').setAttribute('aria-pressed', String(enabled));
+        el('comparison').hidden = !enabled;
+        this.showPair();
+        if (el('voiceDialog').open) this.filterVoices();
+    }
+    showPair() {
+        this.clearComparisonAudio();
+        const ready = Boolean(this.pair?.every(Boolean));
+        el('voiceDialogTitle').textContent = this.pair ? 'Compare voices' : 'Local voices';
+        for (const id of ['voiceQuery', 'samplesOnly', 'favoritesOnly', 'voiceCount', 'voiceResults']) el(id).hidden = ready;
+        el('compareEditor').hidden = !ready;
+        el('compareVoices').textContent = this.pair ? 'Back to voices' : 'Compare';
+        el('comparePair').replaceChildren();
+        if (!this.pair) return;
+        for (const [index, side] of ['A', 'B'].entries()) {
+            const entry = this.pair[index];
+            const panel = document.createElement('div');
+            if (!entry) panel.append(description('Voice ' + side, 'Choose from the list'));
+            else {
+                const { voice, language } = entry;
+                panel.append(description(side + ' · ' + voice.name, this.engineNames.get(voice.engine) + ' · ' + this.languages.get(language)),
+                    button('Change', 'text-action', () => {
+                        this.pair[index] = null;
+                        el('voiceSearch').value = '';
+                        this.showPair();
+                        this.filterVoices();
+                    }), this.useButton(voice, language));
+            }
+            el('comparePair').append(panel);
+        }
+    }
+    async generatePair() {
+        const app = this.app;
+        if (this.comparisonId === app.generationId) return app.stopGeneration();
+        if (this.working() || !this.pair?.every(Boolean)) return;
+        const text = el('compareText').value.trim();
+        if (!text) { el('compareText').focus(); return; }
+        this.clearComparisonAudio();
+        app.stopGeneration();
+        const id = ++app.generationId;
+        this.comparisonId = id;
+        app.isGenerating = true;
+        app.updateGenerateButtonState();
+        el('compareText').disabled = el('compareVoices').disabled = true;
+        el('renderPair').textContent = 'Stop';
+        for (const button of el('comparePair').querySelectorAll('button')) button.disabled = true;
+        try {
+            // One model at a time. Leave the editor, its selected voice and its recording alone.
+            for (const [index, { voice, language }] of this.pair.entries()) {
+                const options = app.studioOptions(text, false, voice.engine);
+                options.voice = voice.id;
+                options.language = this.localeFor(voice, language).value;
+                const report = message => {
+                    if (id === app.generationId) el('catalogStatus').textContent = voice.name + ' · ' + message;
+                };
+                report('Generating...');
+                const result = await app.neural.request('generate', options, progress => {
+                    if (progress.message) report(progress.message);
+                });
+                if (id !== app.generationId) return;
+                const player = new Audio();
+                player.controls = true;
+                player.setAttribute('aria-label', 'Play ' + voice.name + ' with ' + this.engineNames.get(voice.engine));
+                player.src = URL.createObjectURL(result.blob);
+                player.addEventListener('play', () => {
+                    for (const other of el('comparePair').querySelectorAll('audio')) if (other !== player) other.pause();
+                });
+                el('comparePair').children[index].append(player);
+            }
+            el('catalogStatus').textContent = '';
+        } catch (error) {
+            if (id === app.generationId) el('catalogStatus').textContent = error.message;
+        } finally {
+            if (this.comparisonId === id) {
+                this.comparisonId = null;
+                el('compareText').disabled = el('compareVoices').disabled = false;
+                el('renderPair').textContent = 'Generate both';
+                for (const button of el('comparePair').querySelectorAll('button')) button.disabled = false;
+                if (id !== app.generationId) el('catalogStatus').textContent = '';
+            }
+            if (id === app.generationId) {
+                app.isGenerating = false;
+                app.updateGenerateButtonState();
+            }
+        }
+    }
     async openVoices(samplesOnly) {
         this.stopPreview();
         el('voiceSearch').value = '';
@@ -424,6 +587,7 @@ export class StudioLibrary {
         if (matchMedia('(pointer: fine)').matches) el('voiceSearch').focus();
         if (!this.catalog) {
             el('voiceCount').textContent = 'Loading...';
+            this.catalogIncomplete = false;
             const voices = [];
             for (const engine of narrationEngines) {
                 if (engine === 'chatterbox') continue; // The active reference file overrides the default voice.
@@ -438,7 +602,10 @@ export class StudioLibrary {
                         const search = searchable([name, detail, key, this.engineNames.get(engine), ...languages.map(code => this.languages.get(code))].join(' '));
                         voices.push({ engine, id: voice.id, key, name: name + detail, file, languages, search, locale: voice.language });
                     }
-                } catch (_) { el('catalogStatus').textContent = `Could not load ${this.engineNames.get(engine)} voices. Reopen to retry.`; }
+                } catch (_) {
+                    this.catalogIncomplete = true;
+                    el('catalogStatus').textContent = `Could not load ${this.engineNames.get(engine)} voices. Reopen to retry.`;
+                }
             }
             this.catalog = voices.sort((a, b) => Number(Boolean(b.file)) - Number(Boolean(a.file)) || a.name.localeCompare(b.name));
             const supported = new Set(voices.flatMap(voice => voice.languages));
@@ -463,11 +630,15 @@ export class StudioLibrary {
             if (!terms.every(term => voice.search.includes(term))) continue;
             const match = voice.languages.length > 1 && voice.languages.find(code => terms.includes(searchable(this.languages.get(code))));
             const language = selected || match || (voice.languages.includes(current) ? current : voice.languages[0]);
-            if (voice.row && voice.language === language) {
+            const chosen = this.pair?.some(item => item?.voice === voice && item.language === language);
+            if (chosen) continue;
+            const comparing = Boolean(this.pair);
+            if (voice.row && voice.language === language && voice.comparing === comparing) {
                 rows.append(voice.row);
                 continue;
             }
             voice.language = language;
+            voice.comparing = comparing;
             const row = document.createElement('div');
             voice.row = row;
             row.className = 'voice-row';
@@ -488,7 +659,14 @@ export class StudioLibrary {
             markFavorite();
             row.append(favorite);
             if (voice.file) row.append(this.sampleControl(voice.file, voice.name));
-            row.append(description(voice.name, `${this.engineNames.get(voice.engine)} · ${this.languages.get(language)}`), this.useButton(voice, language));
+            const action = comparing ? button('Add', 'text-action', () => {
+                this.pair[this.pair.indexOf(null)] = { voice, language };
+                el('voiceSearch').value = '';
+                this.showPair();
+                this.filterVoices();
+            }) : this.useButton(voice, language);
+            if (comparing) action.setAttribute('aria-label', 'Add ' + voice.name + ' to comparison');
+            row.append(description(voice.name, `${this.engineNames.get(voice.engine)} · ${this.languages.get(language)}`), action);
             rows.append(row);
         }
         const count = rows.childElementCount;

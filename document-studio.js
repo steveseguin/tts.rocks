@@ -8,7 +8,7 @@ const safeName = name => name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g,
 const MAX_AUDIO = 512 * 1024 * 1024;
 
 // Keep every word, with each request small enough for the existing speech workers.
-export function sections(text, mode) {
+export function sections(text, mode, byParagraph = false) {
     const turns = mode === 'dialogue' ? parseDialogue(text, 10000) : text.split(/\n\s*\n/).filter(part => part.trim()).map((part, index) => ({ text: part, speaker: mode === 'alternating' ? (index % 2 ? 'B' : 'A') : undefined }));
     const result = [];
     for (const turn of turns) {
@@ -28,7 +28,7 @@ export function sections(text, mode) {
         }
     }
     // Merge short adjacent paragraphs for single-voice recordings only.
-    if (mode !== 'narration') return result;
+    if (byParagraph || mode !== 'narration') return result;
     const grouped = [];
     for (const part of result) {
         const last = grouped.at(-1);
@@ -84,10 +84,18 @@ export class DocumentStudio {
             this.refresh(); app.updateCharCount(); app.updateStudioControls(); app.updateGenerateButtonState();
         });
         el('cancelDocumentImport').addEventListener('click', () => this.cancel());
+        el('byParagraph').addEventListener('change', () => {
+            app.saveSettings();
+            if (this.parts.length) this.update('Generate Episode to apply the new paragraph setting.');
+        });
         for (const format of ['wav', 'vtt', 'srt', 'txt']) el(`documentDownload_${format}`).addEventListener('click', () => { try { this.download(format); } catch (error) { this.error(error); } });
         this.refresh();
         app.textInput.addEventListener('input', () => {
-            if (this.active && (this.parts.length || this.episode) && app.textInput.value.trim() !== this.script) this.update('Text changed. Generate Episode starts a new recording; downloads below contain the previous script.');
+            if (this.active && (this.parts.length || this.episode) && app.textInput.value.trim() !== this.script) {
+                this.update(this.separate && el('byParagraph').checked
+                    ? 'Text changed. Generate Episode reuses unchanged paragraphs with the same voice settings.'
+                    : 'Text changed. Generate Episode starts a new recording. Downloads still contain the previous script.');
+            }
         });
     }
 
@@ -98,6 +106,9 @@ export class DocumentStudio {
         el('documentControls').hidden = !this.active;
         this.app.downloadBtn.hidden = this.active;
         el('documentName').textContent = this.name;
+        el('byParagraph').disabled = Boolean(this.busy());
+        el('sectionTitle').textContent = this.separate ? 'Review paragraphs' : 'Sections';
+        el('documentSections').classList.toggle('can-redo', Boolean(this.active && this.episode && !this.running));
         el('alternateNarrators').disabled = !this.active;
         el('alternateNarrators').hidden = !this.active;
         el('documentFile').disabled = Boolean(this.busy());
@@ -117,8 +128,10 @@ export class DocumentStudio {
     }
     update(message, state = this.state) { this.message = message; this.state = state; this.refresh(); }
     reset() {
+        if (this.app.library?.playingButton?.classList.contains('play-part')) this.app.library.stopPreview();
         if (this.url) URL.revokeObjectURL(this.url);
         this.url = null; this.episode = null; this.parts = []; this.plan = null; this.duration = 0;
+        this.separate = false;
         this.signature = null; this.referenceFile = null; this.script = null; this.cues = [];
         el('documentPlayer').removeAttribute('src'); el('documentPlayer').load();
         el('documentSections').replaceChildren();
@@ -152,12 +165,66 @@ export class DocumentStudio {
         if (this.importing) this.importController.abort();
         if (this.running) this.app.stopGeneration();
     }
-    async generate() {
+    planRecording(text, mode, separate, reuse) {
+        const plan = sections(text, mode, separate);
+        // Match occurrences individually, including repeated lines and alternating speakers.
+        if (reuse) {
+            const available = new Map();
+            const key = section => (section.speaker || '') + '\n' + section.text;
+            for (let i = this.plan.length - 1; i >= 0; i--) {
+                const section = this.plan[i];
+                const part = this.parts[i] || section.cached;
+                if (!part) continue;
+                const id = key(section);
+                if (!available.has(id)) available.set(id, []);
+                available.get(id).push(part);
+            }
+            for (const section of plan) section.cached = available.get(key(section))?.pop();
+        }
+        this.reset();
+        this.plan = plan;
+        this.separate = separate;
+        this.script = text;
+    }
+    showPart(index) {
+        const list = el('documentSections');
+        const download = document.createElement('button');
+        download.className = 'secondary';
+        const seconds = Math.round(this.parts[index].duration);
+        download.addEventListener('click', () => this.download('wav', index));
+        if (!this.separate) {
+            download.textContent = `Download section ${index + 1} (${seconds}s)`;
+            list.append(download);
+            return;
+        }
+        const row = document.createElement('div');
+        row.className = 'part';
+        const label = document.createElement('button');
+        label.className = 'text-action play-part';
+        label.setAttribute('aria-pressed', 'false');
+        label.setAttribute('aria-label', `Play paragraph ${index + 1}`);
+        label.addEventListener('click', () => this.app.library.playSample(this.parts[index].blob, label));
+        label.textContent = `${index + 1}. ${this.plan[index].text}`;
+        label.title = 'Play · ' + this.plan[index].text;
+        download.textContent = `WAV (${seconds}s)`;
+        download.setAttribute('aria-label', `Download paragraph ${index + 1}`);
+        const redo = document.createElement('button');
+        redo.className = 'secondary redo';
+        redo.textContent = 'Regenerate';
+        redo.setAttribute('aria-label', `Regenerate paragraph ${index + 1}`);
+        redo.addEventListener('click', () => this.generate(index).catch(error => {
+            if (error.name !== 'AbortError') this.error(error);
+        }));
+        row.append(label, download, redo);
+        if (list.children[index]) list.children[index].replaceWith(row);
+        else list.append(row);
+    }
+    async generate(redo) {
         const app = this.app;
         if (this.busy() || app.library?.busy) throw new Error('Another operation is still running. Wait for it to finish.');
         if (!this.active) throw new Error('Upload a file or choose Long text first.');
         const text = checkedText(app.textInput.value);
-        const options = { ...app.neuralOptions('', false), includeCues: true };
+        const options = { ...app.studioOptions('', false), includeCues: true };
         const mode = el('scriptMode').value;
         if (!narrationEngines.includes(options.engine)) throw new Error('Choose a local narration engine such as Kokoro or Kitten 2 Mini for documents.');
         if (mode !== 'narration' && !supportsDialogue(options.engine)) throw new Error('Choose Single voice for this engine or switch to Kitten 2 Mini or Kokoro for two narrators.');
@@ -166,52 +233,86 @@ export class DocumentStudio {
         const secondVoice = el('secondVoice').value;
         const pauseMs = mode === 'narration' ? options.pauseMs : Number(el('turnPause').value);
         const referenceFile = options.engine === 'chatterbox' ? el('referenceAudio').files[0] : null;
-        const signature = JSON.stringify({ text, options, mode, secondVoice, pauseMs });
-        if (this.signature !== signature || this.referenceFile !== referenceFile) {
-            const plan = sections(text, mode);
-            this.reset(); this.plan = plan; this.signature = signature; this.referenceFile = referenceFile; this.script = text;
+        const separate = el('byParagraph').checked;
+        const signature = JSON.stringify({ options, mode, secondVoice, pauseMs, separate });
+        const compatible = this.signature === signature && this.referenceFile === referenceFile;
+        const replacing = redo !== undefined;
+        let revised;
+        if (replacing) {
+            if (!this.episode || !this.parts[redo] || !separate || !compatible) {
+                throw new Error('Settings changed. Choose Generate Episode to apply them first.');
+            }
+            if (this.script !== text) {
+                revised = sections(text, mode, true);
+                if (revised.length !== this.plan.length || revised.some((part, i) =>
+                    i !== redo && (part.text !== this.plan[i].text || part.speaker !== this.plan[i].speaker))) {
+                    throw new Error('Other paragraphs changed. Choose Generate Episode to apply all edits.');
+                }
+            }
+        } else if (!compatible || this.script !== text) {
+            this.planRecording(text, mode, separate, compatible && separate);
+            this.signature = signature;
+            this.referenceFile = referenceFile;
+        } else if (this.episode) {
+            this.update('Episode already complete. Download it below.', 'complete');
+            return this.status();
         }
-        if (this.episode) { this.update('Episode already complete. Download it below.', 'complete'); return this.status(); }
-        if (this.parts.reduce((sum, part) => sum + part.blob.size, 0) > MAX_AUDIO) throw new Error('This episode exceeds 512 MB. Download completed sections and divide the text into smaller documents.');
+        let bytes = this.parts.reduce((sum, part) => sum + part.blob.size, 0);
+        if (bytes > MAX_AUDIO) throw new Error('This episode exceeds 512 MB. Download completed sections and divide the text into smaller documents.');
         this.running = true; app.isGenerating = true;
-        app.library.clearRecording(); app.library.stopPreview();
+        if (!replacing) app.library.clearRecording();
+        app.library.stopPreview();
+        el('documentPlayer').pause();
         const id = ++app.generationId;
         const controller = app.requestController = new AbortController();
         app.audioBlob = null; app.downloadBtn.disabled = true; app.audioSection.style.display = 'none'; app.waveformPlayer?.stop();
         app.stopBtn.style.display = 'inline-block';
         const locked = [app.textInput, app.clearBtn, el('scriptMode'), el('summarizeBtn'), el('improveBtn'), el('translateBtn')].map(node => [node, node.disabled]);
         locked.forEach(([node]) => { node.disabled = true; });
-        this.update(`Generating section ${this.parts.length + 1} of ${this.plan.length}…`, 'generating'); app.updateGenerateButtonState();
+        const first = replacing ? redo : this.parts.length;
+        const end = replacing ? redo + 1 : this.plan.length;
+        this.update(`Generating section ${Math.min(first + 1, end)} of ${this.plan.length}...`, 'generating'); app.updateGenerateButtonState();
         try {
             if (options.engine === 'chatterbox') options.reference = await chatterboxReference(referenceFile, controller.signal);
-            for (let index = this.parts.length; index < this.plan.length; index++) {
+            const parts = replacing ? this.parts.slice() : this.parts;
+            for (let index = first; index < end; index++) {
                 controller.signal.throwIfAborted();
-                const section = this.plan[index];
-                const result = await app.neural.request('generate', { ...options, text: section.text, voice: section.speaker === 'B' ? secondVoice : options.voice }, progress => {
-                    if (id === app.generationId) this.update(`Section ${index + 1} of ${this.plan.length}: ${progress.message || 'Generating…'}`);
-                });
-                controller.signal.throwIfAborted();
-                const info = await waveInfo(result.blob);
-                controller.signal.throwIfAborted();
-                if (this.parts.length && this.parts[0].rate !== info.rate) throw new Error('The audio sample rate changed. Download completed sections, then start again with the same engine settings.');
-                const part = { ...info, blob: result.blob, cues: (result.cues || []).map(cue => ({ ...cue, speaker: section.speaker })) };
-                this.parts.push(part);
-                this.duration += part.duration;
-                const button = document.createElement('button'); button.className = 'secondary';
-                button.textContent = `Download section ${index + 1} (${Math.round(part.duration)}s)`;
-                button.addEventListener('click', () => this.download('wav', index)); el('documentSections').append(button);
-                app.updateGenerationMetrics(result);
-                this.update(`${this.parts.length} of ${this.plan.length} sections complete.`, 'generating');
-                if (this.parts.reduce((sum, item) => sum + item.blob.size, 0) > MAX_AUDIO) throw new Error('This episode exceeds 512 MB. Download the completed sections and divide the text into smaller documents.');
+                const section = (revised || this.plan)[index];
+                let part = section.cached;
+                if (!part || replacing) {
+                    const result = await app.neural.request('generate', { ...options, text: section.text, voice: section.speaker === 'B' ? secondVoice : options.voice }, progress => {
+                        if (id === app.generationId) this.update(`Section ${index + 1} of ${this.plan.length}: ${progress.message || 'Generating…'}`);
+                    });
+                    controller.signal.throwIfAborted();
+                    const info = await waveInfo(result.blob);
+                    controller.signal.throwIfAborted();
+                    part = { ...info, blob: result.blob, cues: (result.cues || []).map(cue => ({ ...cue, speaker: section.speaker })) };
+                    app.updateGenerationMetrics(result);
+                }
+                if (parts.length && parts[0].rate !== part.rate) throw new Error('The audio sample rate changed. Download completed sections and start again with the same engine settings.');
+                bytes += part.blob.size - (parts[index]?.blob.size || 0);
+                parts[index] = part;
+                delete section.cached;
+                if (!replacing) {
+                    this.duration += part.duration;
+                    this.showPart(index);
+                    this.update(`${this.parts.length} of ${this.plan.length} sections complete.`, 'generating');
+                }
+                if (bytes > MAX_AUDIO) throw new Error('This episode exceeds 512 MB. Download the completed sections and divide the text into smaller documents.');
             }
-            await this.assemble(pauseMs);
             controller.signal.throwIfAborted();
+            this.assemble(pauseMs, parts);
+            this.parts = parts;
+            if (revised) { this.plan = revised; this.script = text; }
+            if (replacing) this.showPart(redo);
+            if (this.url) URL.revokeObjectURL(this.url);
             this.url = URL.createObjectURL(this.episode); el('documentPlayer').src = this.url;
             app.library.record({ audio: this.episode, script: text, cues: this.cues, engine: options.engine, voice });
             this.update(`Ready · ${(this.duration / 60).toFixed(1)} min`, 'complete');
             return this.status();
         } catch (error) {
-            if (controller.signal.aborted) this.update(`Paused · ${this.parts.length}/${this.plan.length} sections saved. Generate Episode to resume.`, 'paused');
+            if (replacing) this.update('Previous recording kept.', 'complete');
+            else if (controller.signal.aborted) this.update(`Paused · ${this.parts.length}/${this.plan.length} sections saved. Generate Episode to resume.`, 'paused');
             else this.update(`${error.message} Completed sections remain available.`, 'error');
             throw error;
         } finally {
@@ -221,13 +322,13 @@ export class DocumentStudio {
             this.refresh(); app.updateGenerateButtonState();
         }
     }
-    async assemble(pauseMs) {
-        const first = this.parts[0];
+    assemble(pauseMs, parts) {
+        const first = parts[0];
         const gap = new Uint8Array(Math.round(first.rate * pauseMs / 1000) * 2);
         const buffers = [], cues = [];
         let size = 0, offset = 0;
-        for (let index = 0; index < this.parts.length; index++) {
-            const part = this.parts[index];
+        for (let index = 0; index < parts.length; index++) {
+            const part = parts[index];
             if (index) { buffers.push(gap); size += gap.length; offset += gap.length / (first.rate * 2); }
             buffers.push(part.blob.slice(44)); size += part.blob.size - 44;
             cues.push(...part.cues.map(cue => ({ ...cue, start: cue.start + offset, end: cue.end + offset })));

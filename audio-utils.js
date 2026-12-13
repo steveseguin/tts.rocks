@@ -18,6 +18,52 @@ export function splitText(text, maxLength = 240) {
     return chunks;
 }
 
+// Match literal words and phrases once, longest first. Keep the original spelling for captions.
+export function makePronouncer(entries) {
+    if (!entries?.length) return null;
+    const words = new Map(entries);
+    const terms = [...words.keys()].sort((a, b) => b.length - a.length).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const boundary = '[^\\p{L}\\p{M}\\p{N}_]';
+    const pattern = new RegExp('(^|' + boundary + ')(' + terms.join('|') + ')(?=$|' + boundary + ')', 'gu');
+    return text => Array.from(text.matchAll(pattern), match => ({
+        start: match.index + match[1].length, end: match.index + match[0].length, replacement: words.get(match[2])
+    }));
+}
+
+export function speechChunks(text, maxLength, pronounce) {
+    const chunks = splitText(text, maxLength);
+    const matches = pronounce?.(text);
+    if (!matches?.length) return chunks.map(text => ({ text }));
+
+    // A phrase may straddle a sentence or chunk boundary. Join only those pieces
+    // before replacing it, then split the spoken text back to the model's limit.
+    const result = [];
+    let end = 0, next = 0;
+    for (let i = 0; i < chunks.length; i++) {
+        const start = text.indexOf(chunks[i], end);
+        end = start + chunks[i].length;
+        if (next === matches.length || matches[next].start >= end) {
+            result.push({ text: chunks[i] });
+            continue;
+        }
+        let spoken = '', cursor = start;
+        while (next < matches.length && matches[next].start < end) {
+            const match = matches[next++];
+            spoken += text.slice(cursor, match.start) + match.replacement;
+            cursor = match.end;
+            while (end < cursor && i + 1 < chunks.length) {
+                const part = chunks[++i];
+                end = text.indexOf(part, end) + part.length;
+            }
+        }
+        const original = text.slice(start, end);
+        for (const [index, part] of splitText(spoken + text.slice(cursor, end), maxLength).entries()) {
+            result.push({ text: part, caption: index ? '' : original });
+        }
+    }
+    return result;
+}
+
 export function joinAudio(chunks, sampleRate, pauseMs = 0) {
     if (!chunks.length) throw new Error('No audio generated');
     const gaps = chunks.slice(1).map((_, index) => Math.round(sampleRate * (Array.isArray(pauseMs) ? pauseMs[index] || 0 : pauseMs) / 1000));

@@ -1,5 +1,5 @@
 import { env, ort as gpuRuntime, phonemize, phonemizeKokoro, AutoTokenizer, MusicgenForConditionalGeneration } from './thirdparty/neural/runtime.js';
-import { splitText, joinAudio, pcmToWav, chunksToWav } from './audio-utils.js';
+import { splitText, speechChunks, makePronouncer, joinAudio, pcmToWav, chunksToWav } from './audio-utils.js';
 import { compactVoices, gpuEngines, perVoiceModels } from './speech-models.js';
 import { cachedFetch } from './model-assets.js';
 
@@ -452,11 +452,17 @@ self.onmessage = async ({ data: { id, type, options } }) => {
         const chunkSize = Math.max(60, Math.min(240, Number(options.chunkSize) || 240));
         const maxLength = options.engine === 'supertonic' && /^(ko|ja)/.test(options.language) ? Math.min(120, chunkSize) : chunkSize;
         const turns = options.turns || [{ text: options.text, voice: options.voice }];
-        const sentences = turns.flatMap((turn, turnIndex) => splitText(turn.text, maxLength).map(text => ({ text, voice: turn.voice, speaker: turn.speaker, turnIndex })));
+        const pronounce = makePronouncer(options.pronunciations);
+        const sentences = turns.flatMap((turn, turnIndex) => speechChunks(turn.text, maxLength, pronounce).map(chunk => ({ ...chunk, voice: turn.voice, speaker: turn.speaker, turnIndex })));
+        function subdivide(index, limit) {
+            const part = sentences[index];
+            sentences.splice(index, 1, ...splitText(part.text, limit).map((text, i) => ({
+                ...part, text, caption: i && part.caption !== undefined ? '' : part.caption
+            })));
+        }
         // Start a long opening sentence sooner, keeping later chunks at the chosen size.
         if (options.stream && sentences.length && Array.from(sentences[0].text).length > 120) {
-            const first = sentences[0];
-            sentences.splice(0, 1, ...splitText(first.text, 120).map(text => ({ ...first, text })));
+            subdivide(0, 120);
         }
         const started = performance.now();
         const metrics = () => ({ device, dtype, duration: generatedSamples / sampleRate, seconds: (performance.now() - started) / 1000 });
@@ -479,7 +485,7 @@ self.onmessage = async ({ data: { id, type, options } }) => {
             if (!generated) {
                 const size = Array.from(sentence.text).length;
                 if (size < 2 || length) throw new Error('This text cannot fit in the speech model');
-                sentences.splice(index, 1, ...splitText(sentence.text, Math.floor(size / 2)).map(text => ({ ...sentence, text })));
+                subdivide(index, Math.floor(size / 2));
                 index--;
                 continue;
             }
@@ -490,7 +496,9 @@ self.onmessage = async ({ data: { id, type, options } }) => {
                 if (!cues[sentence.turnIndex]) cues[sentence.turnIndex] = { speaker: sentence.speaker, text: turns[sentence.turnIndex].text, start: sampleOffset / sampleRate };
                 cues[sentence.turnIndex].end = (sampleOffset + length) / sampleRate;
             } else if (options.includeCues) {
-                cues.push({ text: sentence.text, start: sampleOffset / sampleRate, end: (sampleOffset + length) / sampleRate });
+                const end = (sampleOffset + length) / sampleRate;
+                if (sentence.caption === '') cues.at(-1).end = end;
+                else cues.push({ text: sentence.caption ?? sentence.text, start: sampleOffset / sampleRate, end });
             }
             sampleOffset += length + Math.round(sampleRate * pause / 1000);
             if (options.stream) stream(chunks.at(-1), pause / 1000);

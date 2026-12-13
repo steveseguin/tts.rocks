@@ -588,15 +588,23 @@ class TTSApp {
         if (select.selectedIndex < 0 && select.options.length) select.selectedIndex = Math.min(1, select.options.length - 1);
     }
 
-    neuralOptions(text, streaming = false) {
-        return { engine: this.currentEngine, text, stream: streaming, voice: this.voiceSelect.value, language: this.languageSelect.value,
-            speed: fixedSpeed.includes(this.currentEngine) ? 1 : Number(this.speedSlider.value),
-            device: gpuEngines.includes(this.currentEngine) ? document.getElementById('computeSelect').value : 'wasm',
-            ...(this.currentEngine === 'chatterbox' ? { exaggeration: Number(document.getElementById('chatterboxExaggeration').value) } : {}),
+    neuralOptions(text, streaming = false, engine = this.currentEngine) {
+        return { engine, text, stream: streaming, voice: this.voiceSelect.value, language: this.languageSelect.value,
+            speed: fixedSpeed.includes(engine) ? 1 : Number(this.speedSlider.value),
+            device: gpuEngines.includes(engine) ? document.getElementById('computeSelect').value : 'wasm',
+            ...(engine === 'chatterbox' ? { exaggeration: Number(document.getElementById('chatterboxExaggeration').value) } : {}),
             powerPreference: document.getElementById('gpuPreference').value,
             chunkSize: Number(document.getElementById('chunkSize').value),
             quality: document.getElementById('kokoroQuality').value, model: document.getElementById('kittenModel').value,
             steps: Number(document.getElementById('supertonicSteps').value), pauseMs: Number(document.getElementById('sentencePause').value), musicSeconds: Number(document.getElementById('musicSeconds').value) };
+    }
+
+    studioOptions(text, streaming = false, engine = this.currentEngine) {
+        const options = this.neuralOptions(text, streaming, engine);
+        if (narrationEngines.includes(engine) && this.settings.pronunciations?.length) {
+            options.pronunciations = this.settings.pronunciations;
+        }
+        return options;
     }
 
     async prepareModel() {
@@ -1102,7 +1110,7 @@ class TTSApp {
         const music = turns && this.backgroundMusic;
         const mixOptions = { volume: Number(document.getElementById('musicVolume').value), intro: Number(document.getElementById('musicIntro').value), outro: Number(document.getElementById('musicOutro').value), signal: this.requestController.signal };
         const streaming = !music && this.audioPlaybackSupported && (narrationEngines.includes(engine) || engine === 'pocket') && document.getElementById('streamSpeech').value === 'on';
-        const neuralOptions = { ...this.neuralOptions(text, streaming), turns, includeCues: true, turnPauseMs: Number(document.getElementById('turnPause').value) };
+        const neuralOptions = { ...this.studioOptions(text, streaming), turns, includeCues: true, turnPauseMs: Number(document.getElementById('turnPause').value) };
         const requestedAt = performance.now();
         this.computeMode = null;
         this.updateComputeModeDisplay();
@@ -1549,7 +1557,8 @@ class TTSApp {
             voices[`${this.currentEngine}:${this.languageSelect.value}`] = this.voiceSelect.value;
         }
         this.settings = { engine: this.currentEngine, voices, language: this.languageSelect.value,
-            podcastVoices: this.podcastVoices,
+            podcastVoices: this.podcastVoices, pronunciations: this.settings.pronunciations || [],
+            byParagraph: document.getElementById('byParagraph').checked,
             speed: this.speedSlider.value, pitch: this.pitchSlider.value, stability: this.stabilitySlider.value,
             similarity: this.similaritySlider.value, text: this.textInput.value,
             documentMode: Boolean(this.documents?.active), documentName: this.documents?.name || '' };
@@ -1572,6 +1581,7 @@ class TTSApp {
     restoreState() {
         this.restoring = true;
         const settings = this.settings;
+        document.getElementById('byParagraph').checked = Boolean(settings.byParagraph);
         if (!settings.voices) settings.voices = settings.voice ? { [settings.engine || 'kokoro']: settings.voice } : {};
         this.engineSelect.value = settings.engine || 'kokoro';
         if (!this.engineSelect.value) this.engineSelect.value = 'kokoro';

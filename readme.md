@@ -10,6 +10,10 @@ Turn text into speech in your browser. Choose local AI voices, clone a reference
 
 To try a line before recording, highlight it and click **Preview selection**. This uses the selected local narration model and keeps the finished recording intact. Choose **Advanced** to adjust speed and pauses.
 
+To compare two voices, choose **Browse voices** and **Compare**. Add two voices, edit the test passage (up to 500 characters), then click **Generate both**. Play the results and choose **Use** to switch voices. The editor and your last recording stay intact.
+
+Open **Pronunciation** to tell local narration models how to read a name or phrase. Enter the exact spelling under **As written** and a spoken version under **Say as**, then save. Entries follow the script in saved projects. Captions and script downloads keep your original spelling.
+
 For other engines, choose **Engine**, then **Voice**. The **Hear** buttons in the Voice tab select a starter voice and play its sample.
 
 ## Save projects and download files
@@ -25,6 +29,8 @@ Use **Save & export** to name a recording or download a ZIP with its original sc
 Choose a PDF, TXT, Markdown, Word (DOCX) or ODT file using **Upload file**. Review the extracted text, select voices, then click **Generate Episode**. Use **Single voice** for narration or **Alternate narrators** to share the reading. An existing **A:/B: script** can also use two voices. The document is read as written; edit or summarize it first if you want a shorter discussion.
 
 Files are read locally. Document mode supports up to 100,000 characters and 25 MB per file. Try Kitten TTS 2 Mini for multilingual narration or Chatterbox for a single cloned voice. Choose **Long text** for longer pasted scripts. For scanned PDFs, run OCR first; for older `.doc` files, export as DOCX or text. Review PDF reading order and any pages reported as missing text.
+
+For individual retakes, enable **By paragraph** before generating. Separate paragraphs with a blank line. Open **Review paragraphs** to play or regenerate one part, including changes to its text. For multiple edits, click **Generate Episode** to reuse unchanged parts with matching voice settings in this tab. Long paragraphs may be split into shorter parts.
 
 Download the complete WAV, captions (VTT or SRT), or individual sections. **Stop** keeps completed sections in the current tab; **Generate Episode** resumes if the text and voice settings are unchanged. Keep the tab open until downloads are saved. Add music to the exported episode in your audio or video editor.
 

@@ -852,6 +852,36 @@
         #browser-assistant-guide h3 { font-size: 1rem; }
         #browser-assistant-guide ol { padding-left: 1.5rem; }
         #browser-assistant-guide li { margin: .5rem 0; }
+        #openPronunciations { padding: .15rem .3rem; min-height: 0; }
+        #pronunciationRows > div { display: grid; align-items: end; grid-template-columns: 1fr 1fr auto; gap: .6rem; }
+        #pronunciationRows label, #comparePair > div { min-width: 0; }
+        #pronunciationRows input { display: block; width: 100%; font-size: 1rem; margin-top: .25rem; }
+        .document-chip label { white-space: nowrap; margin-left: auto; }
+        #documentSections .part { display: flex; gap: .45rem; width: 100%; align-items: center; }
+        #documentSections:not(.can-redo) .redo { display: none; }
+        #documentSections .play-part { flex: 1; min-width: 0; text-align: left; padding-inline: .25rem; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+        .play-part::before { content: ""; display: inline-block; margin-right: .5rem; border: .3rem solid transparent; border-right: 0; border-left: .45rem solid; }
+        .play-part[aria-pressed=true]::before { border: 0; width: .55rem; height: .55rem; background: currentColor; }
+        #comparePair { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+        #comparePair > div { background: var(--bg-tertiary); padding: .75rem; border-radius: .6rem; }
+        #comparePair audio { height: 44px; margin-top: .5rem; }
+        #comparePair .voice-info { margin-bottom: .45rem; }
+        #compareEditor { margin-top: .9rem; }
+        #compareText { min-height: 90px; display: block; margin: .35rem 0 .7rem; }
+        #voiceDialog:has(#compareEditor:not([hidden])) { height: fit-content; }
+        #voiceDialog:has(#compareEditor:not([hidden])) #compareVoices { margin-right: auto; }
+        @media (max-width: 540px) {
+            #pronunciationRows > div { grid-template-columns: 1fr auto; gap: .4rem; }
+            #pronunciationRows label:first-child { grid-column: 1 / -1; }
+            #comparePair:not(:has(audio)) > div { padding: .5rem; }
+            #comparePair:has(audio) { grid-template-columns: 1fr; }
+            #comparePair:has(audio) > div { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+            #comparePair:has(audio) .voice-info { flex-basis: 45%; margin: 0; }
+            #comparePair audio { margin: 0; }
+            #voiceDialog .voice-filters button { padding: .3rem .45rem; font-size: .825rem; }
+            #voiceDialog #voiceCount { font-size: .75rem; }
+            .document-chip { flex-wrap: wrap; }
+        }
         #currentVoice, .voice-row, .take-row, .shelf-voice {
             display: flex; align-items: center; gap: .75rem; min-width: 0;
         }
@@ -1007,6 +1037,11 @@
         #documentResults { border-top: 1px solid var(--border); padding-top: 1rem; }
         #documentResults h3 { font-size: 1rem; margin-bottom: .5rem; }
         #documentResults .text-tools { margin: .75rem 0; }
+        @media (max-width: 540px) {
+            #documentResults > .text-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #documentSections .part { gap: .25rem; }
+            #documentSections button { padding-inline: .45rem; }
+        }
         #documentResults details { font-size: .85rem; color: var(--text-secondary); }
         #textInput { min-height: 180px; line-height: 1.6; }
         .main-content .action-buttons { margin-top: 1rem; gap: .6rem; }
@@ -1149,6 +1184,7 @@
                     
                     <div id="documentControls" class="document-chip" hidden>
                         <span id="documentName"></span>
+                        <label title="Keep each paragraph separate so you can redo one or reuse unchanged audio after edits"><input type="checkbox" id="byParagraph"> By paragraph</label>
                         <button class="secondary" id="leaveDocument" aria-label="Exit document mode">Exit</button>
                     </div>
                     <p class="api-key-hint" id="documentProgress" role="status" aria-live="polite" hidden></p>
@@ -1164,6 +1200,7 @@
                             <p class="api-key-hint">PDF, TXT, Markdown, DOCX or ODT. Up to 25 MB and 100,000 characters. Files stay on your device. Scanned PDFs need OCR first.</p>
                             <p class="api-key-hint">Keep this tab open to resume generation and save your audio.</p>
                         </details>
+                        <button class="text-action" id="openPronunciations" aria-haspopup="dialog" aria-controls="pronunciationDialog" title="Set how local voices say names and phrases">Pronunciation</button>
                         <button id="previewSelection" class="text-action" hidden title="Hear selected text locally. The model downloads on first use.">Preview selection</button>
                         <div class="character-count" id="text-count"><span id="readingTime" title="Estimated speaking time at the selected speed"></span><span id="charCount">0</span> / <span id="charLimit">5000</span></div>
                     </div>
@@ -1176,7 +1213,7 @@
                             <button id="documentDownload_srt" class="secondary" disabled>Captions (.srt)</button>
                             <button id="documentDownload_txt" class="secondary">Script</button>
                         </div>
-                        <details><summary>Sections</summary><div id="documentSections" class="text-tools"></div></details>
+                        <details><summary id="sectionTitle">Sections</summary><div id="documentSections" class="text-tools"></div></details>
                     </section>
                 </div>
             </div>
@@ -1844,20 +1881,43 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         apply(paramsFromURL());
     })();
     </script>
+    <dialog id="pronunciationDialog" class="library-dialog" aria-labelledby="pronunciationTitle">
+        <div class="local-text-header">
+            <h2 id="pronunciationTitle">Pronunciation dictionary</h2>
+            <button class="secondary" id="cancelPronunciations">Cancel</button>
+        </div>
+        <p class="api-key-hint">Use exact spelling and capitalization. Local voices read the replacement. Captions keep the original words.</p>
+        <div id="pronunciationRows" class="library-items"></div>
+        <div class="local-text-header">
+            <button class="secondary" id="addPronunciation">Add word</button>
+            <button id="savePronunciations">Save</button>
+        </div>
+    </dialog>
+
     <dialog id="voiceDialog" class="library-dialog" aria-labelledby="voiceDialogTitle">
         <div class="local-text-header">
             <h2 id="voiceDialogTitle">Local voices</h2>
             <button class="secondary" id="closeVoices">Close</button>
         </div>
-        <div class="voice-filters">
+        <div class="voice-filters" id="voiceQuery">
             <input type="search" id="voiceSearch" aria-label="Search voices" placeholder="Search by voice or engine">
             <select id="voiceLanguage" aria-label="Filter by language"><option value="">All languages</option></select>
         </div>
         <div class="voice-filters">
             <button class="secondary" id="samplesOnly" aria-pressed="false" title="Listen without downloading a model">Samples</button>
             <button class="secondary" id="favoritesOnly" aria-pressed="false" title="Show starred voices">Favorites</button>
+            <button class="secondary" id="compareVoices" aria-pressed="false" title="Hear two voices read the same text">Compare</button>
             <span id="voiceCount" role="status"></span>
         </div>
+        <section id="comparison" aria-label="Compare two voices" hidden>
+            <div id="comparePair"></div>
+            <div id="compareEditor" hidden>
+                <label for="compareText">Text to compare</label>
+                <textarea id="compareText" maxlength="500" placeholder="Enter up to 500 characters"></textarea>
+                <button id="renderPair">Generate both</button>
+                <span class="api-key-hint">Models download on first use.</span>
+            </div>
+        </section>
         <p class="api-key-hint" id="catalogStatus" role="status"></p>
         <div class="library-items" id="voiceResults" role="list" aria-label="Local voices"></div>
     </dialog>
