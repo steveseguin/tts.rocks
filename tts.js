@@ -2285,7 +2285,7 @@ TTS.openAISpeechRoute = function(endpoint, model, provider) {
     return realtime || Date.now() >= Date.UTC(2027, 0, 6) ? "unavailable" : "http";
 };
 
-TTS.openAIMigrationMessage = "OpenAI Realtime needs a session provider. For local speech, choose Kokoro or Kitten 0.8 in Studio. For overlays, set ttsprovider=kokoro and remove OpenAI parameters.";
+TTS.openAIMigrationMessage = "In Studio, choose GPT Realtime 2.1 mini under Voice and enter a client secret. For local speech, choose Kokoro or Kitten 0.8. External overlays need a Realtime session provider or ttsprovider=kokoro without OpenAI parameters.";
 
 TTS.realtimeSpeechOptions = function(voice, speed) {
     const aliases = { nova: "coral", onyx: "cedar", fable: "ballad" };

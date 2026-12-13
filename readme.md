@@ -64,7 +64,7 @@ Qwen3-0.6B uses Apache-2.0 and runs on your device with WebGPU. First use downlo
 | Kitten 0.1 | Browser CPU | Original Kitten model and voices |
 | Browser Native | Browser/operating system | Immediate speech; no model download or audio export |
 | ElevenLabs | Provider API | Flash v2.5, expressive v3/v4, and account voices |
-| OpenAI | Provider API | GPT-4o mini TTS with voice directions, TTS-1 and TTS-1 HD |
+| OpenAI | Provider API | GPT Realtime 2.1 mini, GPT-4o mini TTS, TTS-1 and TTS-1 HD |
 | Google Cloud | Provider API | Standard, WaveNet, Neural2, Studio and available account voices |
 
 Kokoro's automatic mode uses Q8 on CPU and selects FP16 or FP32 for your GPU. If the GPU fails during generation in automatic mode, the unfinished section retries on CPU. Supertonic defaults to CPU in automatic mode. Sizes exclude runtime and voice files.
@@ -119,7 +119,7 @@ MusicGen uses **CC BY-NC 4.0 (non-commercial)** model weights. Review the [model
 
 For ElevenLabs, OpenAI Speech or Google Cloud, enter your own API key. Requests go directly from your browser to that provider. Keys are saved in this browser's local storage. Use a private browser profile. Provider charges and account limits apply.
 
-[OpenAI retires TTS-1, TTS-1 HD and GPT-4o mini TTS on January 6, 2027](https://developers.openai.com/api/docs/deprecations). For key-free speech, select **Kokoro** or **Kitten 0.8**. For overlays, set `ttsprovider=kokoro` and remove the OpenAI parameters. Hosts with a session provider can [enable Realtime](#openai-realtime-for-embeds).
+[OpenAI retires TTS-1, TTS-1 HD and GPT-4o mini TTS on January 6, 2027](https://developers.openai.com/api/docs/deprecations). Switch to [OpenAI Realtime](#openai-realtime) or choose **Kokoro** or **Kitten 0.8** for local speech.
 
 **Load my available voices** retrieves current ElevenLabs or Google voices, including voices available to your account. For GPT-4o mini TTS, add a direction such as "warm, calm narration" in the Voice tab. Older OpenAI models use their own supported voice list.
 
@@ -178,6 +178,18 @@ For a simple browser-speech integration:
 ```
 
 The `tts.js` library and the studio UI are separate entry points. Embed the complete studio with an iframe when you need its model controls, cloning and waveform player.
+
+### OpenAI Realtime
+
+Choose **OpenAI**, then **Voice > Speech model > GPT Realtime 2.1 mini**. Paste a [short-lived client secret](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create/) into **Realtime client secret**. Only the current tab uses it. Keep it private and replace it when it expires.
+
+To get a 10-minute secret on a trusted computer with Node.js 18 or later and `OPENAI_API_KEY` set in the environment, run this command locally. Copy only the `ek_` value.
+
+```sh
+node -e "fetch('https://api.openai.com/v1/realtime/client_secrets',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({session:{type:'realtime',model:'gpt-realtime-2.1-mini'}})}).then(r=>r.json()).then(r=>console.log(r.value || 'Check your OpenAI API key and Realtime access.'))"
+```
+
+For the **Caption.Ninja** speaker link, open the TTS bridge and enter a client secret in that tab too. For unattended playback, use a session provider.
 
 ### OpenAI Realtime for embeds
 

@@ -121,6 +121,21 @@ export async function openRealtimeSpeechPort(createSocket, { signal, readyTimeou
     };
 }
 
+export async function connectRealtimeSpeech(value, { model, signal }) {
+    signal.throwIfAborted();
+    if (typeof value !== "string" || !/^ek_[A-Za-z0-9._-]+$/.test(value))
+        throw new Error("Enter a short-lived OpenAI client secret (ek_...).");
+    try {
+        return await openRealtimeSpeechPort(() => new WebSocket(
+            "wss://api.openai.com/v1/realtime?model=" + encodeURIComponent(model),
+            ["realtime", "openai-insecure-api-key." + value]
+        ), { signal });
+    } catch (error) {
+        signal.throwIfAborted();
+        throw new Error("OpenAI Realtime could not connect. Check your connection and try a fresh client secret.", { cause: error });
+    }
+}
+
 // The embedding supplies a fresh client secret from its own trusted server.
 export function createRealtimeSpeechProvider(requestSession) {
     return async ({ model, signal }) => {
@@ -129,9 +144,6 @@ export function createRealtimeSpeechProvider(requestSession) {
         signal.throwIfAborted();
         if (!session || typeof session.value !== "string" || !session.value.startsWith("ek_") ||
             !(session.expires_at > Date.now() / 1000)) throw new Error("A fresh OpenAI Realtime client secret is required.");
-        return openRealtimeSpeechPort(() => new WebSocket(
-            "wss://api.openai.com/v1/realtime?model=" + encodeURIComponent(model),
-            ["realtime", "openai-insecure-api-key." + session.value]
-        ), { signal });
+        return connectRealtimeSpeech(session.value, { model, signal });
     };
 }

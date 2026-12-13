@@ -35,6 +35,9 @@
     <div class="card">
       <div><strong>Status:</strong> <span id="status">Idle</span></div>
       <div><strong>Last message:</strong> <span id="last">—</span></div>
+      <label id="realtimeSetup" hidden>Realtime client secret
+        <input type="password" id="realtimeSecret" autocomplete="off" placeholder="ek_...">
+      </label>
     </div>
 
     <div class="card muted">
@@ -82,6 +85,20 @@
         window.TTS.configure(qs);
       } else {
         window.TTS = window.TTS || {};
+      }
+
+      if (TTS.TTSProvider === 'openai' &&
+          TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort) === 'unavailable') {
+        document.getElementById('realtimeSetup').hidden = false;
+        TTS.openAIRealtimePort = async options => {
+          const { connectRealtimeSpeech } = await import('./realtime-socket.mjs');
+          try {
+            return await connectRealtimeSpeech(document.getElementById('realtimeSecret').value.trim(), options);
+          } catch (error) {
+            if (!options.signal.aborted) statusEl.textContent = 'Check your connection and enter a fresh Realtime client secret.';
+            throw error;
+          }
+        };
       }
 
       // If no explicit speech language set, adopt the incoming ln (language) when messages arrive

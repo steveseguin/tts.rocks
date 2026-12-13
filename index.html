@@ -1313,7 +1313,6 @@
                     <div class="form-group" id="deliverySettings" hidden style="margin-bottom:1rem">
                         <label for="deliveryPreset">Voice direction preset</label>
                         <select id="deliveryPreset"><option value="">Choose a direction…</option><option value="warm">Warm and reassuring</option><option value="calm">Calm narration</option><option value="excited">Upbeat and excited</option><option value="news">Clear newsreader</option></select>
-                        <div class="api-key-hint">Sets the editable direction for GPT-4o mini TTS. Voice and pacing affect the result.</div>
                     </div>
                     <div class="voice-settings">
                         <div class="form-group">
@@ -1678,8 +1677,9 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                 <a id="cnOpenPrimary" class="btnlike secondary" href="#" target="_blank" rel="noopener">🔉 Open Output Page</a>
                 <a id="cnOpenCapture" class="btnlike secondary" href="#" target="_blank" rel="noopener" title="Microphone speech-to-text input">🎙️ Open Speech Input</a>
                 <a id="cnOpenManual" class="btnlike secondary" href="#" target="_blank" rel="noopener" title="Type to send text">⌨️ Open Manual Input</a>
+                <a id="cnSpeaker" class="btnlike secondary" hidden target="_blank" rel="noopener">Open Realtime speaker</a>
             </div>
-        <div class="api-key-hint" style="margin-top:.5rem">Choose a compatible engine and voice above, then click "Use current TTS settings". Generated links include any API keys.</div>
+        <div class="api-key-hint" style="margin-top:.5rem">Choose a compatible voice and click "Use current TTS settings". Links include API keys. Realtime client secrets stay in this tab.</div>
 
           </details>
         </div>
@@ -1806,17 +1806,16 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
         }
 
         function apply(obj){
-            if (obj.ttsprovider === 'openai' && window.TTS.openAISpeechRoute(null, obj.openaimodel || 'tts-1', window.ttsApp?.openAIRealtimePort) !== 'http') {
-                delete obj.openaikey;
-            }
+            const realtime = obj.ttsprovider === 'openai' && window.TTS.openAISpeechRoute(null, obj.openaimodel || 'tts-1', window.ttsApp?.openAIRealtimePort) !== 'http';
+            if (realtime || obj.openaikey?.trim().startsWith('ek_')) delete obj.openaikey;
             const qs = toQS(obj);
             const room = roomEl.value || '';
             const base = baseFor(targetEl.value);
             const cnUrl = 'https://caption.ninja' + base + '?room=' + encodeURIComponent(room) + (qs?('&'+qs):'');
             paramsEl.value = cnUrl;
-            updateLinks(qs);
+            updateLinks(qs, realtime);
         }
-        function updateLinks(qs){
+        function updateLinks(qs, realtime){
             const room = roomEl.value || '';
             const base = location.origin + location.pathname.replace(/\/[^/]*$/, '');
             const cn = 'https://caption.ninja';
@@ -1825,7 +1824,12 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
             // Always provide the other two options as secondary
             aOpenCapture.href = cn + '/?room=' + encodeURIComponent(room) + (qs?('&'+qs):'');
             aOpenManual.href  = cn + '/manual.html?room=' + encodeURIComponent(room) + (qs?('&'+qs):'');
-            if (aSpeaker) aSpeaker.href = base + '/caption-bridge.html?room=' + encodeURIComponent(room) + (qs?('&'+qs):'');
+            aSpeaker.hidden = !realtime;
+            if (realtime) {
+                const speaker = new URLSearchParams(qs);
+                speaker.set('openaimodel', 'gpt-realtime-2.1-mini');
+                aSpeaker.href = base + '/caption-bridge.html?room=' + encodeURIComponent(room) + '&' + speaker;
+            } else aSpeaker.removeAttribute('href');
         }
 
         function baseFor(target){
@@ -1854,7 +1858,7 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                     window.ttsApp.showStatus(window.TTS.openAIMigrationMessage, 'info');
                     return;
                 }
-                if (route === 'realtime') window.ttsApp.showStatus('The overlay also needs its own Realtime session provider.', 'info');
+                if (route === 'realtime') window.ttsApp.showStatus('Open Realtime speaker and enter a client secret there. External overlays need their own session provider.', 'info');
             }
             apply(params);
         };

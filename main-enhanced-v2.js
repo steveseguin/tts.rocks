@@ -11,6 +11,7 @@ import { installAutomation } from './automation.js';
 import { DocumentStudio } from './document-studio.js';
 import { TextAssistant } from './text-assistant.js';
 import { StudioLibrary } from './studio-library.js';
+import { connectRealtimeSpeech } from './realtime-socket.mjs';
 
 class TTSApp {
     constructor() {
@@ -169,7 +170,7 @@ class TTSApp {
         
         // Sliders
         this.speedSlider.addEventListener('input', () => {
-            this.speedValue.textContent = this.speedSlider.value + 'x';
+            this.updateSpeedLabel();
             this.updateReadingTime();
             this.saveSettings();
         });
@@ -482,6 +483,7 @@ class TTSApp {
         compute.parentElement.hidden = compute.disabled;
         this.pitchSlider.disabled = !['browser', 'espeak', 'google'].includes(engine);
         this.speedSlider.disabled = fixedSpeed.includes(engine);
+        this.updateSpeedLabel();
         this.speedSlider.closest('.form-group').hidden = ['sano', 'phonon'].includes(engine);
         this.updateLanguageOptions();
         document.getElementById('refreshVoices').hidden = !['elevenlabs', 'google'].includes(engine);
@@ -785,23 +787,48 @@ class TTSApp {
         }
     }
 
-    get openAIRealtimePort() { return this.realtimeProvider; }
+    get openAIRealtimePort() {
+        if (this.realtimeProvider) return this.realtimeProvider;
+        if (this.currentEngine === 'openai' && document.getElementById('openaiModel')?.value === 'gpt-realtime-2.1-mini') {
+            return options => connectRealtimeSpeech(document.getElementById('realtimeSecret').value.trim(), options);
+        }
+    }
+
+    updateSpeedLabel() {
+        const speed = this.speedSlider.value;
+        this.speedValue.textContent = (this.currentEngine === 'openai' && this.openAIRealtimePort && speed > 1.5 ? '1.5' : speed) + 'x';
+    }
 
     updateOpenAIRoute() {
         const model = document.getElementById('openaiModel').value;
         const route = window.TTS.openAISpeechRoute(null, model, this.openAIRealtimePort);
         this.apiKeySection.style.display = route === 'http' ? 'block' : 'none';
+        document.getElementById('realtimeSecretGroup').hidden = route !== 'realtime' || !!this.realtimeProvider;
+        this.updateSpeedLabel();
         const notice = document.getElementById('engineDescription');
-        if (route === 'unavailable') notice.textContent = window.TTS.openAIMigrationMessage;
-        else if (route === 'realtime') notice.textContent = 'OpenAI Realtime uses the host session. Maximum speed is 1.5x. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad.';
-        else notice.textContent = 'OpenAI retires these speech models on January 6, 2027. For local speech, choose Kokoro or Kitten 0.8.';
+        if (route === 'unavailable') notice.textContent = 'In Voice, choose GPT Realtime 2.1 mini. For local speech, choose Kokoro or Kitten 0.8.';
+        else if (route === 'realtime') notice.textContent = (this.realtimeProvider ? 'OpenAI Realtime uses the host session.' : 'Enter a Realtime client secret under Voice.') + ' Maximum speed is 1.5x. Nova uses Coral, Onyx uses Cedar and Fable uses Ballad.';
+        else notice.textContent = 'OpenAI retires these speech models on January 6, 2027. Select GPT Realtime 2.1 mini under Voice to switch.';
     }
 
     populateOpenAIVoices() {
         let select = document.getElementById('openaiModel');
         if (!select) {
             const group = document.createElement('div');
-            group.innerHTML = '<label for="openaiModel">Speech model</label><select id="openaiModel"><option value="gpt-4o-mini-tts">GPT-4o mini TTS (expressive)</option><option value="tts-1">TTS-1 (fast)</option><option value="tts-1-hd">TTS-1 HD</option></select><label for="speechInstructions">Voice direction (GPT-4o mini TTS)</label><input id="speechInstructions" placeholder="For example: warm, calm narration" maxlength="1000">';
+            group.innerHTML = `<label for="openaiModel">Speech model</label>
+                <select id="openaiModel">
+                    <option value="gpt-realtime-2.1-mini">GPT Realtime 2.1 mini</option>
+                    <option value="gpt-4o-mini-tts">GPT-4o mini TTS (expressive)</option>
+                    <option value="tts-1">TTS-1 (fast)</option>
+                    <option value="tts-1-hd">TTS-1 HD</option>
+                </select>
+                <div id="realtimeSecretGroup" hidden>
+                    <label for="realtimeSecret">Realtime client secret</label>
+                    <input type="password" autocomplete="off" id="realtimeSecret" placeholder="ek_...">
+                    <div class="api-key-hint">Only used in this tab. <a href="https://github.com/steveseguin/tts.rocks#openai-realtime" target="_blank" rel="noopener">Get a client secret</a></div>
+                </div>
+                <label for="speechInstructions">Voice direction</label>
+                <input id="speechInstructions" placeholder="For example: warm, calm narration" maxlength="1000">`;
             this.voiceSelect.parentElement.appendChild(group);
             select = document.getElementById('openaiModel');
             for (const date of ['2025-03-20', '2025-12-15']) {
@@ -809,8 +836,11 @@ class TTSApp {
                 option.hidden = true;
                 select.add(option);
             }
-            select.value = this.readStorage('tts_openai_model') || 'gpt-4o-mini-tts';
-            if (!select.value) select.value = 'gpt-4o-mini-tts';
+            select.value = this.readStorage('tts_openai_model') || '';
+            if (!select.value) {
+                select.value = window.TTS.openAISpeechRoute(null, 'gpt-4o-mini-tts', this.realtimeProvider) === 'http'
+                    ? 'gpt-4o-mini-tts' : 'gpt-realtime-2.1-mini';
+            }
             select.addEventListener('change', () => {
                 try { localStorage.setItem('tts_openai_model', select.value); } catch (_) {}
                 this.populateOpenAIVoices();
@@ -819,7 +849,7 @@ class TTSApp {
             });
         }
         this.updateOpenAIRoute();
-        const modern = select.value.startsWith('gpt-4o-mini-tts');
+        const modern = select.value.startsWith('gpt-');
         const names = modern ? ['marin','cedar','alloy','ash','ballad','coral','echo','fable','nova','onyx','sage','shimmer','verse'] : ['alloy','ash','coral','echo','fable','onyx','nova','sage','shimmer'];
         this.setVoices(names.map(name => [name, name[0].toUpperCase() + name.slice(1)]));
         document.getElementById('speechInstructions').disabled = !modern;
@@ -1583,6 +1613,11 @@ class TTSApp {
     saveAPIKey() {
         const engine = this.engineSelect.value;
         const key = this.apiKeyInput.value;
+        if (engine === 'openai' && key.trim().startsWith('ek_')) {
+            this.apiKeyInput.value = this.sessionKeys.openai ?? this.readStorage('tts_openai_key') ?? '';
+            this.showStatus('Choose GPT Realtime 2.1 mini under Voice and paste the client secret there.', 'info');
+            return;
+        }
         this.sessionKeys[engine] = key;
         if (this.voiceListController) this.voiceListController.abort();
         const account = this.accountVoices[engine];
