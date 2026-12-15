@@ -90,6 +90,7 @@
       const openAIRoute = TTS.TTSProvider === 'openai' &&
         TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort);
       const localSession = openAIRoute === 'realtime' && !!TTS.localOpenAI;
+      const realtimeSession = openAIRoute === 'realtime' || openAIRoute === 'unavailable';
       if (localSession) {
         document.getElementById('bridgeTips').textContent = 'Start TTS to read new messages in this room with OpenAI Realtime. Usage charges apply.';
         TTS.openAIRealtimePort = async options => {
@@ -128,7 +129,9 @@
 
       toggleBtn.onclick = function() {
         window.TTS.speech = !window.TTS.speech;
-        if (localSession && !window.TTS.speech) TTS.clearQueue();
+        if (!window.TTS.speech && (localSession || (realtimeSession && TTS.openAIRequest))) {
+          TTS.clearQueue();
+        }
         syncButton();
       };
 
