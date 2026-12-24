@@ -1064,7 +1064,7 @@ TTS.speak = function(text, allow = false) {
 			}
 			return; // Change from break to return
 		case "openai":
-			if (TTS.OpenAIAPIKey || TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort) !== "http") {
+			if (TTS.OpenAIAPIKey || TTS.openAIKeylessCustomEndpoint(TTS.openAISettings.endpoint) || TTS.openAISpeechRoute(TTS.openAISettings.endpoint, TTS.openAISettings.model, TTS.openAIRealtimePort) !== "http") {
 				if (!TTS.premiumQueueActive) {
 					TTS.openAITTS(text);
 				} else {

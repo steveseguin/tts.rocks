@@ -102,3 +102,63 @@ test('malformed, non-HTTP and official endpoint spellings do not opt into keyles
         assert.equal(h.T.TTSProvider,'system',openaiendpoint);assert.equal(h.calls.length,0);
     }
 });
+
+function drainPublicSpeech() {
+    return new Promise(resolve => setImmediate(resolve));
+}
+for (const afterCutoff of [false,true]) {
+    test('public speak invokes configured keyless custom HTTP '+(afterCutoff?'after':'before')+' cutoff',async()=>{
+        const h=fixture(afterCutoff);
+        h.configure({openaiendpoint:'http://127.0.0.1:5555/v1/audio/speech'});
+        h.T.speak('synthetic text');
+        await drainPublicSpeech();
+        assert.equal(h.calls.length,1);
+        assert.equal(JSON.parse(h.calls[0].body).input,'synthetic text');
+        assert.equal(h.calls[0].headers.Authorization,undefined);
+        assert.equal(h.plays.length,1);
+        h.T.cancelOpenAISpeech();
+    });
+}
+test('public speak drains keyless custom relative endpoint queue in order',async()=>{
+    const h=fixture(true);
+    h.T.openAIRealtimePort=()=>{throw new Error('wrong transport');};
+    h.configure({openaiendpoint:'/local/speech',openaimodel:'gpt-4o-mini-tts'});
+    h.T.speak('first');
+    h.T.speak('second');
+    await drainPublicSpeech();
+    assert.equal(h.calls.length,1);
+    assert.equal(JSON.parse(h.calls[0].body).input,'first');
+    assert.equal(h.T.premiumQueueTTS.length,1);
+    h.T.audio.onended();
+    await drainPublicSpeech();
+    assert.equal(h.calls.length,2);
+    assert.equal(h.calls[1].url,'/local/speech');
+    assert.equal(JSON.parse(h.calls[1].body).input,'second');
+    assert.equal(h.calls[1].headers.Authorization,undefined);
+    assert.equal(h.plays.length,2);
+    h.T.cancelOpenAISpeech();
+});
+test('public speak retains custom keyed and official keyed HTTP routes',async()=>{
+    for (const options of [{openaikey:'fake-key'},{openaikey:'fake-key',openaiendpoint:'https://speech.example.invalid/v1/audio/speech'}]) {
+        const h=fixture();h.configure(options);h.T.speak('synthetic text');
+        await drainPublicSpeech();
+        assert.equal(h.calls.length,1);
+        assert.equal(h.calls[0].headers.Authorization,'Bearer fake-key');
+        assert.equal(h.calls[0].url,options.openaiendpoint||'https://api.openai.com/v1/audio/speech');
+        h.T.cancelOpenAISpeech();
+    }
+});
+test('public speak retains migration and Realtime routing for official endpoint',async()=>{
+    const h=fixture(true);h.configure({openaimodel:'tts-1-hd'});
+    h.T.speak('synthetic text');await drainPublicSpeech();
+    assert.equal(h.calls.length,0);assert.equal(h.plays.length,0);
+    assert.ok(h.logs.some(line=>line.join(' ').includes('choose GPT Realtime')));
+    const r=fixture(true);r.T.openAIRealtimePort=()=>{};
+    r.T.renderOpenAIRealtime=async(provider,options)=>{
+        assert.equal(provider,r.T.openAIRealtimePort);assert.equal(options.text,'synthetic text');
+        return {blob:new Blob(['mock only'])};
+    };
+    r.configure({openaimodel:'gpt-4o-mini-tts-2025-12-15'});
+    r.T.speak('synthetic text');await drainPublicSpeech();
+    assert.equal(r.calls.length,0);assert.equal(r.plays.length,1);r.T.cancelOpenAISpeech();
+});
