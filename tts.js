@@ -581,7 +581,8 @@ TTS.configure = function(urlParams) {
             console.warn("Speechify selected but no API key provided. Falling back to system TTS.");
             TTS.TTSProvider = "system";
         } else if (TTS.TTSProvider === "openai" && !TTS.OpenAIAPIKey &&
-            TTS.openAISpeechRoute(urlParams.get("openaiendpoint"), urlParams.get("openaimodel") || "tts-1", TTS.openAIRealtimePort) === "http") {
+            TTS.openAISpeechRoute(urlParams.get("openaiendpoint"), urlParams.get("openaimodel") || "tts-1", TTS.openAIRealtimePort) === "http" &&
+            !TTS.openAIKeylessCustomEndpoint(urlParams.get("openaiendpoint"))) {
             console.warn("OpenAI selected but no API key provided. Falling back to system TTS.");
             TTS.TTSProvider = "system";
         }
@@ -2294,6 +2295,19 @@ TTS.openAISpeechRoute = function(endpoint, model, provider) {
     return realtime || Date.now() >= Date.UTC(2027, 0, 6) ? "unavailable" : "http";
 };
 
+// Match the HTTP request's existing key requirement. Only an explicit,
+// valid custom HTTP(S) URL can opt out at URL configuration time.
+TTS.openAIHTTPRequiresKey = function(endpoint) {
+    return !endpoint || endpoint.includes("api.openai.com");
+};
+TTS.openAIKeylessCustomEndpoint = function(endpoint) {
+    if (TTS.openAIHTTPRequiresKey(endpoint)) return false;
+    try {
+        const url = new URL(endpoint, document.baseURI);
+        return ["http:", "https:"].includes(url.protocol) && url.hostname !== "api.openai.com";
+    } catch (_) { return false; }
+};
+
 TTS.openAIMigrationMessage = "In Studio, choose GPT Realtime 2.1 mini under Voice and enter a client secret. For local speech, choose Kokoro or Kitten 0.8. External overlays need a Realtime session provider or ttsprovider=kokoro without OpenAI parameters.";
 
 TTS.realtimeSpeechOptions = function(voice, speed) {
@@ -2353,7 +2367,7 @@ TTS.openAITTS = async function(text) {
             blob = result.blob;
         } else {
             const apiKey = settings.apiKey || TTS.OpenAIAPIKey;
-            if (!apiKey && (!url || url.includes("api.openai.com"))) throw new Error("OpenAI API key is required for the official OpenAI API");
+            if (!apiKey && TTS.openAIHTTPRequiresKey(url)) throw new Error("OpenAI API key is required for the official OpenAI API");
             const headers = { "Content-Type": "application/json" };
             if (apiKey) headers.Authorization = "Bearer " + apiKey;
             const format = settings.responseFormat;
