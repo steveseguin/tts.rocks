@@ -1,0 +1,32 @@
+name: Verify custom Speech URL configuration offline
+on:
+  push:
+    branches: [dot/verify-openai-keyless-custom-endpoint]
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exact stock and candidate with full TTS library and mocked browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init
+          git remote add origin https://github.com/steveseguin/tts.rocks.git
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git fetch --no-tags --depth=1 --filter=blob:none origin 5f1fbf619102c7e1d3aeada79e28d460e3573224 42a83d8c339e973dc5d9c4d9da580d2916b44852
+          mkdir -p tests
+          git cat-file blob 5f1fbf619102c7e1d3aeada79e28d460e3573224:tts.js > tts.js
+          git cat-file blob 42a83d8c339e973dc5d9c4d9da580d2916b44852:tests/openai-custom-endpoint.test.cjs > tests/openai-custom-endpoint.test.cjs
+          if node --test tests/openai-custom-endpoint.test.cjs > /tmp/stock.log 2>&1; then
+            cat /tmp/stock.log; exit 1
+          fi
+          cat /tmp/stock.log
+          grep -F '# fail 3' /tmp/stock.log
+          grep -F '# pass 5' /tmp/stock.log
+          git cat-file blob 42a83d8c339e973dc5d9c4d9da580d2916b44852:tts.js > tts.js
+          node --check tts.js
+          node --test tests/openai-custom-endpoint.test.cjs
