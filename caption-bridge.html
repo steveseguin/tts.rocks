@@ -58,27 +58,26 @@
       const toggleBtn = document.getElementById('toggle');
       const skipBtn = document.getElementById('skip');
 
-      roomEl.textContent = room || '(none)';
-
       if (!room) {
         try {
           const stored = localStorage.getItem('cn_room_id') || '';
           if (stored && /^[A-Za-z0-9]{12,}$/.test(stored)) {
             room = stored;
-            const params = new URLSearchParams(location.search);
-            params.set('room', room);
-            history.replaceState({}, '', location.pathname + '?' + params.toString());
           } else {
             room = genRoom(16);
             try { localStorage.setItem('cn_room_id', room); } catch(e){}
-            const params = new URLSearchParams(location.search);
-            params.set('room', room);
-            history.replaceState({}, '', location.pathname + '?' + params.toString());
           }
         } catch (e) {
           room = genRoom(16);
         }
+        // URL updates are best-effort and must not change the selected room.
+        try {
+          const params = new URLSearchParams(location.search);
+          params.set('room', room);
+          history.replaceState({}, '', location.pathname + '?' + params.toString());
+        } catch(e) {}
       }
+      roomEl.textContent = room;
 
       // Configure the library with existing params if available
       if (window.TTS && typeof window.TTS.configure === 'function') {
