@@ -1,4 +1,4 @@
-name: Verify actual caption bridge room selection offline
+name: Verify keyless custom OpenAI public speech entry point offline
 on:
   push:
     branches: [dot/verify-openai-keyless-custom-endpoint]
@@ -9,21 +9,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Exact stock and candidate inline bridge entry point
+      - name: Previous draft and revised draft with exact mocked public speech entry point
         shell: bash
         run: |
           set -euo pipefail
+          OLD=42a83d8c339e973dc5d9c4d9da580d2916b44852
+          NEW=85583c5d581ac4ba3283d1514b1e1f11cbe9861a
           git init
           git remote add origin https://github.com/steveseguin/tts.rocks.git
           git config remote.origin.promisor true
           git config remote.origin.partialclonefilter blob:none
-          git fetch --no-tags --depth=1 --filter=blob:none origin 5f1fbf619102c7e1d3aeada79e28d460e3573224 e1f9267398b9e3749a0a670a2663e5ea7b78d3a4
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$OLD" "$NEW"
           mkdir -p tests
-          git cat-file blob 5f1fbf619102c7e1d3aeada79e28d460e3573224:caption-bridge.html > caption-bridge.html
-          git cat-file blob e1f9267398b9e3749a0a670a2663e5ea7b78d3a4:tests/caption-bridge-room.test.cjs > tests/caption-bridge-room.test.cjs
-          if node --test tests/caption-bridge-room.test.cjs > /tmp/stock.log 2>&1; then cat /tmp/stock.log; exit 1; fi
+          git cat-file blob "$OLD:tts.js" > tts.js
+          git cat-file blob "$NEW:tests/openai-custom-endpoint.test.cjs" > tests/openai-custom-endpoint.test.cjs
+          if node --test tests/openai-custom-endpoint.test.cjs > /tmp/stock.log 2>&1; then
+            cat /tmp/stock.log; exit 1
+          fi
           cat /tmp/stock.log
-          grep -F '# fail 5' /tmp/stock.log
-          grep -F '# pass 1' /tmp/stock.log
-          git cat-file blob e1f9267398b9e3749a0a670a2663e5ea7b78d3a4:caption-bridge.html > caption-bridge.html
-          node --test tests/caption-bridge-room.test.cjs
+          grep -F '# fail 3' /tmp/stock.log
+          grep -F '# pass 10' /tmp/stock.log
+          git cat-file blob "$NEW:tts.js" > tts.js
+          node --check tts.js
+          node --test tests/openai-custom-endpoint.test.cjs
