@@ -14,6 +14,6 @@
   "author": "Steve Seguin",
   "license": "MIT",
   "devDependencies": {
-    "vite": "6.4.5"
+    "vite": "6.4.6"
   }
 }
