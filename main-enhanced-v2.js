@@ -1545,7 +1545,9 @@ class TTSApp {
         if (this.browserResolve) { this.browserResolve(); this.browserResolve = null; }
         this.preparing = false;
         if (window.speechSynthesis) window.speechSynthesis.cancel();
-        if (this.waveformPlayer) this.waveformPlayer.stop();
+        // Stopping autoplay must not invalidate decoding the completed recording.
+        // Replacing or clearing the recording still invalidates its pending load.
+        if (this.waveformPlayer) this.waveformPlayer.stop(!this.audioBlob);
         if (this.audioPlayer) this.audioPlayer.pause();
         this.stopBtn.style.display = 'none';
         this.hideInlineProgress();

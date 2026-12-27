@@ -382,8 +382,8 @@ class WaveformPlayer {
         this.pauseIcon.style.display = 'none';
     }
 
-    stop() {
-        this.loadId = (this.loadId || 0) + 1;
+    stop(invalidateLoad = true) {
+        if (invalidateLoad) this.loadId = (this.loadId || 0) + 1;
         if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
         this.animationFrame = null;
         if (this.source) {
