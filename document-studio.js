@@ -56,6 +56,7 @@ export class DocumentStudio {
         this.parts = [];
         this.state = 'idle';
         this.message = '';
+        this.textRevision = 0;
         this.api = Object.freeze({
             import: file => this.import(file),
             useText: (text, name = 'document') => this.useText(text, name),
@@ -94,6 +95,7 @@ export class DocumentStudio {
         for (const format of ['wav', 'vtt', 'srt', 'txt']) el(`documentDownload_${format}`).addEventListener('click', () => { try { this.download(format); } catch (error) { this.error(error); } });
         this.refresh();
         app.textInput.addEventListener('input', () => {
+            this.textRevision++;
             if (this.active && (this.parts.length || this.episode) && app.textInput.value.trim() !== this.script) {
                 this.update(this.separate && el('byParagraph').checked
                     ? 'Text changed. Generate Episode reuses unchanged paragraphs with the same voice settings.'
@@ -152,9 +154,15 @@ export class DocumentStudio {
         if (this.busy()) throw new Error('Stop the current operation before importing a document.');
         this.importing = true;
         this.importController = new AbortController();
+        const textBeforeImport = this.app.textInput.value;
+        const revisionBeforeImport = this.textRevision;
         this.update('Reading document…', 'importing'); this.app.updateGenerateButtonState();
         try {
             const result = await readDocument(file, this.importController.signal, message => this.update(message));
+            this.importController.signal.throwIfAborted();
+            if (this.textRevision !== revisionBeforeImport || this.app.textInput.value !== textBeforeImport) {
+                throw new Error('Text changed while importing. Your edits were kept. Import again to replace them.');
+            }
             this.importing = false;
             this.useText(result.text, file.name);
             this.update(result.warning || '', 'ready');
