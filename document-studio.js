@@ -38,7 +38,7 @@ export function sections(text, mode, byParagraph = false) {
     return grouped;
 }
 
-async function waveInfo(blob) {
+export async function waveInfo(blob) {
     const bytes = await blob.slice(0, 44).arrayBuffer();
     const view = new DataView(bytes);
     const tag = offset => String.fromCharCode(...new Uint8Array(bytes, offset, 4));

@@ -1,5 +1,6 @@
 import { chatterboxReference } from './reference-audio.js';
 import { captions } from './dialogue.js';
+import { waveInfo } from './document-studio.js';
 import { narrationEngines, supportsDialogue } from './speech-models.js';
 const el = id => document.getElementById(id);
 const MAX_AUDIO = 128 * 1024 * 1024;
@@ -760,7 +761,8 @@ export class StudioLibrary {
             if (app.documents.active && record.audio.type.includes('wav')) {
                 app.documents.episode = record.audio; app.documents.cues = record.cues;
                 app.documents.script = record.script;
-                app.documents.duration = record.cues.at(-1)?.end || 0;
+                const info = await waveInfo(record.audio).catch(() => null);
+                app.documents.duration = info?.duration ?? (record.cues.at(-1)?.end || 0);
                 app.documents.url = URL.createObjectURL(record.audio); el('documentPlayer').src = app.documents.url;
                 app.documents.state = 'complete'; app.documents.message = 'Saved recording ready. Generate Episode makes a new recording from your current text.';
             } else if (!app.documents.active) {
