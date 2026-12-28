@@ -313,7 +313,7 @@ class TTSApp {
             const translated = this.checkAIText(await translator.translate(text), 'translation');
             if (this.textInput.value.trim() !== text) throw new Error('Text changed during translation. Try again with the current text.');
             this.textInput.value = translated;
-            this.updateCharCount();
+            this.textInput.dispatchEvent(new Event('input', { bubbles: true }));
             this.showStatus('Translated locally. Review the text, then generate speech.', 'success');
         } catch (error) { this.showStatus(error.message, 'error'); }
         finally { if (translator) translator.destroy(); button.disabled = false; }
@@ -333,7 +333,7 @@ class TTSApp {
             const summary = this.checkAIText(await this.chromeAI.summarizer.summarize(text), 'summary');
             if (this.textInput.value.trim() !== text) throw new Error('Text changed during summarization. Try again with the current text.');
             this.textInput.value = summary;
-            this.updateCharCount();
+            this.textInput.dispatchEvent(new Event('input', { bubbles: true }));
             this.showStatus('Text summarized successfully', 'success');
             
         } catch (error) {
@@ -393,7 +393,7 @@ class TTSApp {
             const improved = this.checkAIText(await writer.rewrite(text), 'rewrite');
             if (this.textInput.value.trim() !== text) throw new Error('Text changed during rewriting. Try again with the current text.');
             this.textInput.value = improved;
-            this.updateCharCount();
+            this.textInput.dispatchEvent(new Event('input', { bubbles: true }));
             this.showStatus('Text improved successfully', 'success');
             
         } catch (error) {
