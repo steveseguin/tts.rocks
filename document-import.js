@@ -78,9 +78,11 @@ export async function readDocument(file, signal, progress) {
             if (node.namespaceURI === WORD) {
                 if (['del', 'instrText', 'drawing', 'pict'].includes(node.localName)) return '';
                 if (node.localName === 't') return node.textContent;
-                if (['br', 'cr', 'tab'].includes(node.localName)) return ' ';
+                if (['br', 'cr'].includes(node.localName)) return '\n';
+                if (node.localName === 'tab') return ' ';
             }
-            if (node.namespaceURI === ODT && ['s', 'tab', 'line-break'].includes(node.localName)) return ' ';
+            if (node.namespaceURI === ODT && node.localName === 'line-break') return '\n';
+            if (node.namespaceURI === ODT && ['s', 'tab'].includes(node.localName)) return ' ';
             if (['annotation', 'note', 'tracked-changes'].includes(node.localName)) return '';
             return [...node.childNodes].map(read).join('');
         }
