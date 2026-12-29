@@ -121,11 +121,12 @@
         const room = roomEl.value.trim(); if (!room) return;
         try { localStorage.setItem('cn_room_id', room); } catch (e) {}
         const txt = textEl.value; if (!txt) return;
+        if (!socket || socket.readyState !== WebSocket.OPEN) { status('Not connected yet. Your text is retained; retry when connected.'); return; }
         counter += 1;
         const payload = { msg:true, id: counter };
         if (labelEl.value) payload.label = labelEl.value;
         if (kind==='final') payload.final = txt; else payload.interm = txt;
-        try{ socket.send(JSON.stringify(payload)); log('→ ' + (kind==='final'?'FINAL: ':'INTERM: ') + txt); if (kind==='final') textEl.value=''; }catch(e){ console.warn(e); }
+        try{ socket.send(JSON.stringify(payload)); log('→ ' + (kind==='final'?'FINAL: ':'INTERM: ') + txt); if (kind==='final') textEl.value=''; }catch(e){ status('Send failed. Your text is retained; retry when connected.'); console.warn(e); }
       }
       function log(s){ logEl.textContent = (s + '\n' + logEl.textContent).slice(0,4000); }
 
