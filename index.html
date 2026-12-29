@@ -1751,6 +1751,7 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
 
             // Provider + params
             qs.ttsprovider = engine;
+            if (engine === 'system' && voiceEl && voiceEl.value) qs.voice = voiceEl.value;
 
             // Local engines use the tts.rocks library in overlay via &ttslib=rocks
             if (['kokoro','piper','espeak','kitten'].includes(engine)) {
