@@ -13,6 +13,10 @@ import { TextAssistant } from './text-assistant.js';
 import { StudioLibrary } from './studio-library.js';
 import { connectRealtimeSpeech } from './realtime-socket.mjs';
 
+// Historical built-in IDs can be redirected or relabelled by the provider.
+const legacyElevenLabsVoiceIds = new Set(["21m00Tcm4TlvDq8ikWAM","AZnzlk1XvdvUeBnXmlld","EXAVITQu4vr4xnSDxMaL","MF3mGyEYCl7XYWbV9V6O","XB0fDUnXU5powFXDhCwa","XrExE9yKIg1WjnnlVkGX","pFZP5JQG7iQjIQuC4Bku","nPczCjzI2devNBz1zQrb","ErXwobaYiN019PkySvjV","TxGEqnHWrfWFTfGW9XjX","VR6AewLTigWG4xSOukaG","pNInz6obpgDQGcFmaJgB","yoZ06aMxZJJ28mfd3POQ","2EiwWnXFnvU5JabPnv8n","CYw3kZ02Hs0563khs1Fj","D38z5RcWu1voky8WS1ja","IKne3meq5aSn9XLyUdCD","TX3LPaxmHKxFdv7VOQHJ","SOYHLrjzK2X1ezoPC6cr"]);
+const elevenLabsVoiceSelectionMessage = 'Load available ElevenLabs voices and choose a voice from your account before generating.';
+ 
 class TTSApp {
     constructor() {
         this.neural = new NeuralClient();
@@ -150,7 +154,10 @@ class TTSApp {
         
         // Engine selection
         this.engineSelect.addEventListener('change', () => this.onEngineChange());
-        this.voiceSelect.addEventListener('change', () => this.saveSettings());
+        this.voiceSelect.addEventListener('change', () => {
+            if (this.currentEngine === 'elevenlabs') this.confirmElevenLabsVoice();
+            this.saveSettings();
+        });
         for (const id of ['computeSelect', 'kokoroQuality', 'kittenModel', 'supertonicSteps', 'sentencePause', 'streamSpeech', 'chatterboxExaggeration']) {
             document.getElementById(id).addEventListener('change', () => {
                 this.saveSettings();
@@ -546,7 +553,7 @@ class TTSApp {
             if (select) select.parentElement.hidden = engine !== provider;
         }
         const saved = this.savedVoice();
-        if (saved && Array.from(this.voiceSelect.options).some(option => option.value === saved)) this.voiceSelect.value = saved;
+        if (engine !== 'elevenlabs' && saved && Array.from(this.voiceSelect.options).some(option => option.value === saved)) this.voiceSelect.value = saved;
         this.updateComputeModeDisplay();
         this.updateCharCount();
         this.updateGenerateButtonState();
@@ -744,40 +751,43 @@ class TTSApp {
             }
         }
         this.updateElevenLabsControls();
+        this.setElevenLabsVoices();
+    }
+
+    elevenLabsVoiceEntry(value) {
         const account = this.accountVoices.elevenlabs;
-        if (account && account.key === this.apiKeyInput.value.trim()) {
-            this.setVoices(account.voices);
-            return;
-        }
-        
-        // More comprehensive voice list
-        this.voiceSelect.innerHTML = `
-            <optgroup label="Female Voices">
-                <option value="21m00Tcm4TlvDq8ikWAM">Rachel - Calm</option>
-                <option value="AZnzlk1XvdvUeBnXmlld">Domi - Strong</option>
-                <option value="EXAVITQu4vr4xnSDxMaL">Bella - Soft</option>
-                <option value="MF3mGyEYCl7XYWbV9V6O">Elli - Childish</option>
-                <option value="XB0fDUnXU5powFXDhCwa">Charlotte - English-Swedish</option>
-                <option value="XrExE9yKIg1WjnnlVkGX">Lily - English-British</option>
-                <option value="pFZP5JQG7iQjIQuC4Bku">Serena - American</option>
-                <option value="nPczCjzI2devNBz1zQrb">Dorothy - British</option>
-            </optgroup>
-            <optgroup label="Male Voices">
-                <option value="ErXwobaYiN019PkySvjV">Antoni - Well-rounded</option>
-                <option value="TxGEqnHWrfWFTfGW9XjX">Josh - Narrative</option>
-                <option value="VR6AewLTigWG4xSOukaG">Arnold - Crisp</option>
-                <option value="pNInz6obpgDQGcFmaJgB">Adam - Deep</option>
-                <option value="yoZ06aMxZJJ28mfd3POQ">Sam - Raspy</option>
-                <option value="2EiwWnXFnvU5JabPnv8n">Clyde - War Veteran</option>
-                <option value="CYw3kZ02Hs0563khs1Fj">Dave - English-Essex</option>
-                <option value="D38z5RcWu1voky8WS1ja">Fin - Irish</option>
-            </optgroup>
-            <optgroup label="American Accents">
-                <option value="IKne3meq5aSn9XLyUdCD">Charlie - Australian</option>
-                <option value="TX3LPaxmHKxFdv7VOQHJ">Liam - American</option>
-                <option value="SOYHLrjzK2X1ezoPC6cr">Harry - Anxious</option>
-            </optgroup>
-        `;
+        const key = this.apiKeyInput.value.trim();
+        if (!key || !account || account.key !== key || !value) return null;
+        return account.voices.find(([id]) => id === value) || null;
+    }
+
+    isElevenLabsVoiceVerified(value = this.voiceSelect.value) {
+        const entry = this.elevenLabsVoiceEntry(value);
+        if (!entry) return false;
+        if (!legacyElevenLabsVoiceIds.has(value)) return true;
+        const confirmed = this.elevenLabsConfirmedVoice;
+        return confirmed?.id === value && confirmed.name === entry[1] &&
+            confirmed.key === this.apiKeyInput.value.trim();
+    }
+
+    confirmElevenLabsVoice() {
+        const entry = this.elevenLabsVoiceEntry(this.voiceSelect.value);
+        if (entry) this.elevenLabsConfirmedVoice = {
+            id: entry[0], name: entry[1], key: this.apiKeyInput.value.trim()
+        };
+    }
+
+    setElevenLabsVoices() {
+        const account = this.accountVoices.elevenlabs;
+        const key = this.apiKeyInput.value.trim();
+        const available = key && account?.key === key ? account.voices : [];
+        const saved = this.savedVoice();
+        const label = !available.length ? 'Load available voices from your account' :
+            saved && !this.isElevenLabsVoiceVerified(saved) ? 'Saved voice unavailable or unconfirmed — choose a voice' : 'Choose a voice';
+        this.voiceSelect.replaceChildren();
+        this.voiceSelect.add(new Option(label, ''));
+        for (const [value, name] of available) this.voiceSelect.add(new Option(name, value));
+        this.voiceSelect.value = this.isElevenLabsVoiceVerified(saved) ? saved : '';
     }
 
     set openAIRealtimePort(provider) {
@@ -1149,6 +1159,10 @@ class TTSApp {
         const text = this.textInput.value.trim() || (this.currentEngine === 'musicgen' ? this.textInput.placeholder : 'Welcome to TTS.Rocks! This advanced text-to-speech system can convert any text into natural-sounding speech using multiple AI engines.');
         if (text.length > this.textLimit()) { this.showStatus(`Please limit text to ${this.textLimit()} characters for this model.`, 'error'); return; }
         const engine = this.currentEngine;
+        if (engine === 'elevenlabs' && !this.isElevenLabsVoiceVerified()) {
+            this.showStatus(elevenLabsVoiceSelectionMessage, 'info');
+            return;
+        }
         let voice = this.library.currentName();
         if (engine === 'openai' && typeof this.openAIRealtimePort === 'function') {
             const selected = window.TTS.realtimeSpeechOptions(this.voiceSelect.value, this.speedSlider.value).voice;
@@ -1485,6 +1499,7 @@ class TTSApp {
         const key = this.apiKeyInput.value.trim();
         if (!key) throw new Error(`API key required for ${engine}`);
         const voice = this.voiceSelect.value;
+        if (engine === 'elevenlabs' && !this.isElevenLabsVoiceVerified(voice)) throw new Error(elevenLabsVoiceSelectionMessage);
         const speed = Number(this.speedSlider.value);
         if (engine === 'google' && new TextEncoder().encode(text).length > 5000) throw new Error('Google accepts up to 5000 UTF-8 bytes per request. Shorten the text.');
         let url, body, headers = { 'Content-Type': 'application/json' };
@@ -1605,10 +1620,12 @@ class TTSApp {
             if (!Array.isArray(data.voices)) throw new Error('The provider returned an invalid voice list');
             this.accountVoices[engine] = { key, voices: engine === 'google'
                 ? data.voices.map(voice => ({ id: voice.name, label: `${voice.name} (${voice.ssmlGender})`, languages: voice.languageCodes || [] }))
-                : data.voices.map(voice => [voice.voice_id, voice.name]) };
+                : data.voices.filter(voice => voice && typeof voice.voice_id === 'string' && voice.voice_id.trim() && typeof voice.name === 'string')
+                    .map(voice => [voice.voice_id, voice.name]) };
             const voices = engine === 'google' ? this.accountVoices.google.voices.filter(voice => voice.languages.includes(this.languageSelect.value)).map(voice => [voice.id, voice.label]) : this.accountVoices.elevenlabs.voices;
-            if (!voices.length) throw new Error('No voices available for this language');
-            this.setVoices(voices);
+            if (engine === 'elevenlabs') this.setElevenLabsVoices();
+            if (!voices.length) throw new Error(engine === 'elevenlabs' ? 'No voices available in this account.' : 'No voices available for this language');
+            if (engine !== 'elevenlabs') this.setVoices(voices);
             this.saveSettings();
             this.showStatus(`Loaded ${voices.length} available voices.`, 'success');
         } catch (error) {
@@ -1646,7 +1663,7 @@ class TTSApp {
     saveSettings() {
         if (this.restoring) return;
         const voices = { ...this.settings.voices };
-        if (this.voiceSelect.options.length) {
+        if (this.voiceSelect.options.length && (this.currentEngine !== 'elevenlabs' || this.isElevenLabsVoiceVerified())) {
             voices[this.currentEngine] = this.voiceSelect.value;
             voices[`${this.currentEngine}:${this.languageSelect.value}`] = this.voiceSelect.value;
         }
