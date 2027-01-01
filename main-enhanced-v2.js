@@ -297,6 +297,7 @@ class TTSApp {
 
     async translateText() {
         const text = this.textInput.value.trim();
+        const targetLanguage = this.languageSelect.value.split('-')[0];
         if (!text) return;
         const button = document.getElementById('translateBtn');
         button.disabled = true;
@@ -306,12 +307,14 @@ class TTSApp {
             if (!this.chromeAI.detector) this.chromeAI.detector = await LanguageDetector.create(this.aiMonitor());
             const results = await this.chromeAI.detector.detect(text);
             if (!results.length) throw new Error('Could not detect the source language');
-            const options = { sourceLanguage: results[0].detectedLanguage, targetLanguage: this.languageSelect.value.split('-')[0] };
+            if (this.languageSelect.value.split('-')[0] !== targetLanguage) throw new Error('Selected language changed during translation. Try again with the current language.');
+            const options = { sourceLanguage: results[0].detectedLanguage, targetLanguage };
             if (options.sourceLanguage === options.targetLanguage) { this.showStatus('The text already matches the selected language.', 'info'); return; }
             if (await Translator.availability(options) === 'unavailable') throw new Error('This browser does not support that language pair');
             translator = await Translator.create({ ...options, ...this.aiMonitor() });
             const translated = this.checkAIText(await translator.translate(text), 'translation');
             if (this.textInput.value.trim() !== text) throw new Error('Text changed during translation. Try again with the current text.');
+            if (this.languageSelect.value.split('-')[0] !== targetLanguage) throw new Error('Selected language changed during translation. Try again with the current language.');
             this.textInput.value = translated;
             this.textInput.dispatchEvent(new Event('input', { bubbles: true }));
             this.showStatus('Translated locally. Review the text, then generate speech.', 'success');

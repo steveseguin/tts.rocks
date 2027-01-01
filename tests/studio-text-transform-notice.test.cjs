@@ -85,3 +85,77 @@ for (const method of ['translateText', 'summarizeText', 'improveText']) {
         }
     });
 }
+
+async function translationLanguageFixture(changePhase, nextLanguage, newerText = 'original') {
+    let entered, release, requested = null, destroyed = 0, events = 0;
+    const started = new Promise(resolve => { entered = resolve; });
+    const pending = new Promise(resolve => { release = resolve; });
+    const app = {
+        textInput: { value: 'original', dispatchEvent() { events++; } },
+        languageSelect: { value: 'es-ES' },
+        chromeAI: { detector: { detect: async () => {
+            if (changePhase === 'detect') { entered(); await pending; }
+            return [{ detectedLanguage: 'en' }];
+        } } },
+        aiMonitor: () => ({}),
+        checkAIText: value => value,
+        showStatus(message, level) { this.lastStatus = { message, level }; },
+        updateCharCount() { events++; }
+    };
+    const button = { disabled: false };
+    const document = { getElementById: () => button };
+    const Translator = {
+        availability: async () => 'available',
+        create: async options => {
+            requested = options.targetLanguage;
+            return {
+                translate: async () => {
+                    if (changePhase === 'translate') { entered(); await pending; }
+                    return 'translated:' + requested;
+                },
+                destroy() { destroyed++; }
+            };
+        }
+    };
+    const Event = class { constructor(type, options) { this.type = type; this.bubbles = options.bubbles; } };
+    const TTSApp = new Function('document', 'Translator', 'Event',
+        appSource + '\nreturn TTSApp;')(document, Translator, Event);
+    const run = TTSApp.prototype.translateText.call(app);
+    await started;
+    app.languageSelect.value = nextLanguage;
+    app.textInput.value = newerText;
+    release();
+    await run;
+    return { text: app.textInput.value, status: app.lastStatus, requested, destroyed, events, buttonDisabled: button.disabled };
+}
+
+for (const phase of ['detect', 'translate']) {
+    test('translateText rejects a changed target during ' + phase, async () => {
+        const actual = await translationLanguageFixture(phase, 'fr-FR');
+        assert.equal(actual.text, 'original');
+        assert.equal(actual.status.level, 'error');
+        assert.ok(actual.status.message.includes('Selected language changed'));
+        assert.equal(actual.requested, phase === 'detect' ? null : 'es');
+        assert.equal(actual.destroyed, phase === 'detect' ? 0 : 1);
+        assert.equal(actual.events, 0);
+        assert.equal(actual.buttonDisabled, false);
+    });
+}
+test('translateText retains the base-language contract and the existing newer-text guard', async () => {
+    for (const language of ['es-MX', 'es-ES']) {
+        const actual = await translationLanguageFixture('translate', language);
+        assert.equal(actual.text, 'translated:es');
+        assert.equal(actual.status.level, 'success');
+        assert.equal(actual.requested, 'es');
+        assert.equal(actual.destroyed, 1);
+        assert.equal(actual.events, 1);
+        assert.equal(actual.buttonDisabled, false);
+    }
+    const stale = await translationLanguageFixture('translate', 'es-ES', 'operator edit');
+    assert.equal(stale.text, 'operator edit');
+    assert.equal(stale.status.level, 'error');
+    assert.equal(stale.requested, 'es');
+    assert.equal(stale.destroyed, 1);
+    assert.equal(stale.events, 0);
+    assert.equal(stale.buttonDisabled, false);
+});
