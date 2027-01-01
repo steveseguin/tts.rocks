@@ -460,6 +460,7 @@ class TTSApp {
     async onEngineChange() {
         this.stopGeneration();
         const engine = this.engineSelect.value || 'kokoro';
+        if (this.currentEngine === 'elevenlabs' && engine !== 'elevenlabs') this.voiceListController?.abort();
         if (engine !== 'chatterbox' && this.neural.workerKind?.startsWith('chatterbox:')) this.neural.cancel();
         if (engine !== 'pocket' && this.pocket) { this.pocket.destroy(); this.pocket = null; }
         if (engine === 'pocket') this.neural.cancel();
@@ -1048,6 +1049,8 @@ class TTSApp {
         // Update voices based on new language
         if (this.currentEngine === 'browser') {
             this.loadBrowserVoices();
+        } else if (this.currentEngine === 'elevenlabs') {
+            this.setElevenLabsVoices();
         } else if (this.currentEngine === 'google') {
             this.populateGoogleVoices();
             const saved = this.savedVoice();
@@ -1603,6 +1606,47 @@ class TTSApp {
         }
     }
 
+    async fetchElevenLabsVoices(key, isCurrent, signal) {
+        const voices = new Map();
+        const seenTokens = new Set();
+        let token = null;
+        // Guard against an endless stream of unique cursors, not the provider's live total_count.
+        for (let page = 0; page < 1000; page++) {
+            if (!isCurrent()) return null;
+            const url = 'https://api.elevenlabs.io/v2/voices?page_size=100&include_total_count=false' +
+                (token === null ? '' : '&next_page_token=' + encodeURIComponent(token));
+            const response = await fetch(url, { headers: { 'xi-api-key': key }, signal });
+            if (!isCurrent()) return null;
+            if (!response.ok) throw new Error(`Voice list returned HTTP ${response.status}`);
+            const data = await response.json();
+            if (!isCurrent()) return null;
+            if (!data || !Array.isArray(data.voices) || typeof data.has_more !== 'boolean') {
+                throw new Error('ElevenLabs returned an incomplete voice list page.');
+            }
+            for (const voice of data.voices) {
+                if (!voice || typeof voice.voice_id !== 'string' || !voice.voice_id.trim() ||
+                    typeof voice.name !== 'string' || !voice.name.trim()) {
+                    throw new Error('ElevenLabs returned an invalid voice in the list.');
+                }
+                if (voices.has(voice.voice_id) && voices.get(voice.voice_id) !== voice.name) {
+                    throw new Error('ElevenLabs voice list changed during loading. Refresh again.');
+                }
+                voices.set(voice.voice_id, voice.name);
+            }
+            if (!data.has_more) {
+                if (data.next_page_token != null) throw new Error('ElevenLabs returned contradictory voice pagination.');
+                return Array.from(voices);
+            }
+            const next = data.next_page_token;
+            if (!data.voices.length || typeof next !== 'string' || !next.trim() || seenTokens.has(next)) {
+                throw new Error('ElevenLabs returned incomplete or repeated voice pagination.');
+            }
+            seenTokens.add(next);
+            token = next;
+        }
+        throw new Error('ElevenLabs voice list exceeded the pagination limit. Refresh again.');
+    }
+
     async refreshAPIVoices() {
         const engine = this.currentEngine;
         const key = this.apiKeyInput.value.trim();
@@ -1610,26 +1654,40 @@ class TTSApp {
         if (!['elevenlabs', 'google'].includes(engine)) return;
         if (this.voiceListController) this.voiceListController.abort();
         const controller = this.voiceListController = new AbortController();
+        const isCurrent = () => !controller.signal.aborted && controller === this.voiceListController &&
+            engine === this.currentEngine && key === this.apiKeyInput.value.trim();
         try {
-            const url = engine === 'google' ? 'https://texttospeech.googleapis.com/v1/voices' : 'https://api.elevenlabs.io/v1/voices';
-            const headers = engine === 'google' ? { 'X-Goog-Api-Key': key } : { 'xi-api-key': key };
-            const response = await fetch(url, { headers, signal: controller.signal });
+            if (engine === 'elevenlabs') {
+                // A partial or failed refresh must not certify any voice as currently available.
+                // The saved voice remains intact via the selection guard in saveSettings().
+                delete this.accountVoices.elevenlabs;
+                this.setElevenLabsVoices();
+                const voices = await this.fetchElevenLabsVoices(key, isCurrent, controller.signal);
+                if (!isCurrent() || voices === null) return;
+                this.accountVoices.elevenlabs = { key, voices };
+                this.setElevenLabsVoices();
+                if (!voices.length) throw new Error('No voices available in this account.');
+                this.saveSettings();
+                this.showStatus(`Loaded ${voices.length} available voices.`, 'success');
+                return;
+            }
+            const response = await fetch('https://texttospeech.googleapis.com/v1/voices', {
+                headers: { 'X-Goog-Api-Key': key }, signal: controller.signal
+            });
             if (!response.ok) throw new Error(`Voice list returned HTTP ${response.status}`);
             const data = await response.json();
-            if (controller.signal.aborted || engine !== this.currentEngine || key !== this.apiKeyInput.value.trim()) return;
+            if (!isCurrent()) return;
             if (!Array.isArray(data.voices)) throw new Error('The provider returned an invalid voice list');
-            this.accountVoices[engine] = { key, voices: engine === 'google'
-                ? data.voices.map(voice => ({ id: voice.name, label: `${voice.name} (${voice.ssmlGender})`, languages: voice.languageCodes || [] }))
-                : data.voices.filter(voice => voice && typeof voice.voice_id === 'string' && voice.voice_id.trim() && typeof voice.name === 'string')
-                    .map(voice => [voice.voice_id, voice.name]) };
-            const voices = engine === 'google' ? this.accountVoices.google.voices.filter(voice => voice.languages.includes(this.languageSelect.value)).map(voice => [voice.id, voice.label]) : this.accountVoices.elevenlabs.voices;
-            if (engine === 'elevenlabs') this.setElevenLabsVoices();
-            if (!voices.length) throw new Error(engine === 'elevenlabs' ? 'No voices available in this account.' : 'No voices available for this language');
-            if (engine !== 'elevenlabs') this.setVoices(voices);
+            this.accountVoices.google = { key, voices: data.voices.map(voice => ({
+                id: voice.name, label: `${voice.name} (${voice.ssmlGender})`, languages: voice.languageCodes || []
+            })) };
+            const voices = this.accountVoices.google.voices.filter(voice => voice.languages.includes(this.languageSelect.value)).map(voice => [voice.id, voice.label]);
+            if (!voices.length) throw new Error('No voices available for this language');
+            this.setVoices(voices);
             this.saveSettings();
             this.showStatus(`Loaded ${voices.length} available voices.`, 'success');
         } catch (error) {
-            if (!controller.signal.aborted && engine === this.currentEngine && key === this.apiKeyInput.value.trim()) this.showStatus(error.message, 'error');
+            if (isCurrent()) this.showStatus(error.message, 'error');
         }
     }
 

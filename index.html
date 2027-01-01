@@ -1852,6 +1852,10 @@ ttsRocks.download(audio.id, "narration.wav");</code></pre>
                 window.ttsApp.showStatus('For Caption.Ninja, choose English Kokoro, bundled Piper, eSpeak, legacy Kitten, browser speech or an API engine.', 'info');
                 return;
             }
+            if (document.getElementById('engineSelect').value === 'elevenlabs' && !window.ttsApp.isElevenLabsVoiceVerified()) {
+                window.ttsApp.showStatus('Load available ElevenLabs voices and choose a voice from your account before creating a Caption.Ninja link.', 'info');
+                return;
+            }
             const params = paramsFromTTS();
             if (params.ttsprovider === 'openai') {
                 const route = window.TTS.openAISpeechRoute(null, params.openaimodel, window.ttsApp.openAIRealtimePort);
