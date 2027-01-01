@@ -2,14 +2,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '..', 'main-enhanced-v2.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 // Only compile the actual selector/settings methods and the pre-side-effect
 // generation guards, with a fake select, storage, DOM and provider listing.
-async function fixture(source, assert) {
-    const methods = (start, end) => {
-        const a = source.indexOf(start), b = source.indexOf(end, a + start.length);
+async function fixture(source, indexSource, assert) {
+    const methods = (start, end, file = source) => {
+        const a = file.indexOf(start), b = file.indexOf(end, a + start.length);
         assert.ok(a >= 0 && b > a, start);
-        return source.slice(a, b);
+        return file.slice(a, b);
     };
     assert.ok(source.includes("if (engine !== 'elevenlabs' && saved &&"), 'engine switch must not bypass confirmation');
     assert.ok(source.includes("if (this.currentEngine === 'elevenlabs' && engine !== 'elevenlabs') this.voiceListController?.abort();"), 'engine switch must cancel old account-list request');
@@ -18,6 +19,9 @@ async function fixture(source, assert) {
     const selection = methods('    elevenLabsVoiceEntry(', '    set openAIRealtimePort');
     const shared = methods('    setVoices(', '    async onEngineChange(');
     const save = methods('    saveSettings()', '    readStorage(');
+    const language = methods('    onLanguageChange()', '    updateComputeModeDisplay()');
+    const captionParams = methods('        function paramsFromTTS()', '        function paramsFromURL()', indexSource);
+    const captionClick = methods("        document.getElementById('cnFromTTS').onclick", "        document.getElementById('cnFromURL').onclick", indexSource);
     const refresh = methods('    async fetchElevenLabsVoices(', '    saveAPIKey()');
     const generatePrefix = methods('    async generateSpeech()', '        this.isGenerating = true;') +
         '        this.reachedRecordingClear = true;\n    }\n';
@@ -52,8 +56,9 @@ async function fixture(source, assert) {
         return { ok: true, json: async () => reply };
     };
     class AbortController { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } }
-    const App = new Function('Option', 'document', 'localStorage', 'fetch', 'AbortController', constants +
-        'return class {\n' + selection + shared + save + refresh + generatePrefix + apiPrefix + '}')(Option, document, localStorage, fetch, AbortController);
+    const App = new Function('Option', 'document', 'localStorage', 'fetch', 'AbortController', 'window', 'narrationEngines', constants +
+        'return class {\n' + selection + shared + save + language + refresh + generatePrefix + apiPrefix + '}')(
+            Option, document, localStorage, fetch, AbortController, { TTS: {} }, []);
     function app(saved) {
         const a = new App();
         Object.assign(a, {
@@ -63,6 +68,7 @@ async function fixture(source, assert) {
             podcastVoices: {}, speedSlider: element, pitchSlider: element,
             stabilitySlider: element, similaritySlider: element, textInput: { value: 'Text only' },
             library: { currentName: () => 'selected' }, textLimit: () => 1000,
+            updateLanguageOptions() {},
             showStatus: message => { a.lastStatus = message; }
         });
         return a;
@@ -115,9 +121,58 @@ async function fixture(source, assert) {
     redirected.setElevenLabsVoices();
     assert.equal(redirected.voiceSelect.value, '');
 
+    // Rebuild the account selection on each language change before saving.
+    const localized = app('en-id');
+    localized.settings.voices['elevenlabs:fr'] = 'missing-fr';
+    localized.settings.voices['elevenlabs:de'] = 'de-id';
+    account(localized, [['en-id', 'English'], ['de-id', 'German']]);
+    localized.setElevenLabsVoices();
+    localized.languageSelect.value = 'fr';
+    localized.onLanguageChange();
+    assert.equal(localized.voiceSelect.value, '');
+    assert.equal(localized.savedVoice(), 'missing-fr');
+    assert.equal(localized.isElevenLabsVoiceVerified(), false);
+    localized.languageSelect.value = 'de';
+    localized.onLanguageChange();
+    assert.equal(localized.voiceSelect.value, 'de-id');
+    assert.equal(localized.savedVoice(), 'de-id');
+    localized.languageSelect.value = 'en';
+    localized.onLanguageChange();
+    assert.equal(localized.voiceSelect.value, 'en-id');
+    assert.equal(localized.settings.voices['elevenlabs:fr'], 'missing-fr');
+
+    // Current-settings links must not omit the selected speaker and fall back
+    // to a legacy/default voice. Capture params only; do not create/open URLs.
+    function linkFromStudio(a, model = 'eleven_flash_v2_5') {
+        const elements = {
+            engineSelect: { value: a.currentEngine },
+            voiceSelect: a.voiceSelect, languageSelect: a.languageSelect,
+            speedSlider: { value: '1' }, pitchSlider: { value: '1' },
+            apiKeyInput: a.apiKeyInput, elevenlabsModel: { value: model },
+            cnFromTTS: {}
+        };
+        let applied = null;
+        new Function('document', 'window', 'apply', captionParams + captionClick)(
+            { getElementById: id => elements[id] }, { ttsApp: a, TTS: {} },
+            params => { applied = params; });
+        elements.cnFromTTS.onclick();
+        return applied;
+    }
+    assert.equal(linkFromStudio(missing), null);
+    assert.ok(missing.lastStatus.includes('before creating a Caption.Ninja link'));
+    assert.equal(linkFromStudio(redirected), null);
+    const matchedLink = linkFromStudio(retained);
+    assert.equal(matchedLink.ttsprovider, 'elevenlabs');
+    assert.equal(matchedLink.voice11, 'available-id');
+    const browser = app();
+    browser.currentEngine = 'browser';
+    browser.voiceSelect.value = 'browser-voice';
+    assert.equal(linkFromStudio(browser).ttsprovider, 'system');
+
     // Key changes or empty account lists cannot authorize a stale selection.
     retained.apiKeyInput.value = 'new-mock-key';
     assert.equal(retained.isElevenLabsVoiceVerified(), false);
+    assert.equal(linkFromStudio(retained), null);
     await retained.generateSpeech();
     assert.equal(retained.reachedRecordingClear, undefined);
     retained.setElevenLabsVoices();
@@ -235,7 +290,7 @@ async function fixture(source, assert) {
     assert.equal(requests[requests.length - 1].url, 'https://texttospeech.googleapis.com/v1/voices');
     assert.equal(requests[requests.length - 1].options.headers['X-Goog-Api-Key'], 'mock-key');
 }
-fixture(source, assert).then(() => console.log('PASS ElevenLabs verified account selection, complete v2 pagination, malformed pages, races, and Google fallback')).catch(error => {
+fixture(source, indexSource, assert).then(() => console.log('PASS ElevenLabs verified account selection, language/link guards, complete v2 pagination, malformed pages, races, and Google fallback')).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

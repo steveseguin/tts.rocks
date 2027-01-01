@@ -1049,6 +1049,8 @@ class TTSApp {
         // Update voices based on new language
         if (this.currentEngine === 'browser') {
             this.loadBrowserVoices();
+        } else if (this.currentEngine === 'elevenlabs') {
+            this.setElevenLabsVoices();
         } else if (this.currentEngine === 'google') {
             this.populateGoogleVoices();
             const saved = this.savedVoice();
