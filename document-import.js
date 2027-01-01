@@ -30,16 +30,18 @@ export async function readDocument(file, signal, progress) {
             const pdf = await task.promise;
             if (pdf.numPages > 500) throw new Error('Use a PDF with at most 500 pages, or split it into smaller files.');
             const pages = [], empty = [];
-            let length = 0;
+            let length = 0, lastNonempty = -1;
             for (let number = 1; number <= pdf.numPages; number++) {
                 signal.throwIfAborted();
                 progress(`Reading PDF page ${number} of ${pdf.numPages}…`);
                 const page = await pdf.getPage(number);
                 const content = await page.getTextContent();
-                const pageText = content.items.map(item => typeof item.str === 'string' ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('').trim();
-                length += pageText.length + 2;
-                if (length > DOCUMENT_LIMIT) throw new Error('Use a document with at most 100,000 characters, or split this PDF into smaller files. Nothing was imported.');
-                if (!pageText) empty.push(number);
+                const pageText = content.items.map(item => typeof item.str === 'string' ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('').replace(/\r\n?/g, '\n').trim();
+                if (pageText) {
+                    length += pageText.length + (lastNonempty < 0 ? 0 : 2 * (pages.length - lastNonempty));
+                    lastNonempty = pages.length;
+                    if (length > DOCUMENT_LIMIT) throw new Error('Use a document with at most 100,000 characters, or split this PDF into smaller files. Nothing was imported.');
+                } else empty.push(number);
                 pages.push(pageText);
                 page.cleanup();
             }
@@ -78,9 +80,11 @@ export async function readDocument(file, signal, progress) {
             if (node.namespaceURI === WORD) {
                 if (['del', 'instrText', 'drawing', 'pict'].includes(node.localName)) return '';
                 if (node.localName === 't') return node.textContent;
-                if (['br', 'cr', 'tab'].includes(node.localName)) return ' ';
+                if (['br', 'cr'].includes(node.localName)) return '\n';
+                if (node.localName === 'tab') return ' ';
             }
-            if (node.namespaceURI === ODT && ['s', 'tab', 'line-break'].includes(node.localName)) return ' ';
+            if (node.namespaceURI === ODT && node.localName === 'line-break') return '\n';
+            if (node.namespaceURI === ODT && ['s', 'tab'].includes(node.localName)) return ' ';
             if (['annotation', 'note', 'tracked-changes'].includes(node.localName)) return '';
             return [...node.childNodes].map(read).join('');
         }
