@@ -102,30 +102,59 @@
       labelEl.value = qs.get('label') || '';
 
       let socket = null;
+      let joinedRoom = '';
       let counter = 0;
       function connect(){
-        if (socket) try { socket.close(); } catch(e){}
-        socket = new WebSocket('wss://api.caption.ninja:443');
-        socket.onopen = function(){ status('Connected'); join(); };
-        socket.onclose = function(){ status('Disconnected — reconnecting…'); setTimeout(connect, 1000);} ;
-        socket.onerror = function(e){ status('Error — reconnecting…'); console.warn(e); try{socket.close();}catch(_){} };
+        const previous = socket;
+        const ws = new WebSocket('wss://api.caption.ninja:443');
+        socket = ws;
+        joinedRoom = '';
+        if (previous) try { previous.close(); } catch(e){}
+        ws.onopen = function(){ if (socket !== ws) return; status('Connected'); join(ws); };
+        ws.onclose = function(){
+          if (socket !== ws) return;
+          joinedRoom = '';
+          status('Disconnected — reconnecting…');
+          setTimeout(function(){ if (socket === ws) connect(); }, 1000);
+        };
+        ws.onerror = function(e){
+          if (socket !== ws) return;
+          joinedRoom = '';
+          status('Error — reconnecting…');
+          console.warn(e);
+          try{ws.close();}catch(_){}
+        };
       }
       function status(s){ statusEl.textContent = s; }
-      function join(){
+      function join(ws){
         const room = roomEl.value.trim();
         if (!room){ status('Enter a room to join'); return; }
-        socket.send(JSON.stringify({ join: room }));
-        status('Joined room: ' + room);
+        try {
+          ws.send(JSON.stringify({ join: room }));
+          joinedRoom = room;
+          status('Joined room: ' + room);
+        } catch(e) {
+          joinedRoom = '';
+          status('Could not join the room — reconnecting. Your text is retained.');
+          console.warn(e);
+          try{ws.close();}catch(_){}
+        }
       }
       function send(kind){
         const room = roomEl.value.trim(); if (!room) return;
         try { localStorage.setItem('cn_room_id', room); } catch (e) {}
         const txt = textEl.value; if (!txt) return;
+        if (!socket || socket.readyState !== WebSocket.OPEN) { status('Not connected yet. Your text is retained; retry when connected.'); return; }
+        if (joinedRoom !== room) {
+          connect();
+          status('Room changed — reconnecting. Your text is retained; retry when joined.');
+          return;
+        }
         counter += 1;
         const payload = { msg:true, id: counter };
         if (labelEl.value) payload.label = labelEl.value;
         if (kind==='final') payload.final = txt; else payload.interm = txt;
-        try{ socket.send(JSON.stringify(payload)); log('→ ' + (kind==='final'?'FINAL: ':'INTERM: ') + txt); if (kind==='final') textEl.value=''; }catch(e){ console.warn(e); }
+        try{ socket.send(JSON.stringify(payload)); log('→ ' + (kind==='final'?'FINAL: ':'INTERM: ') + txt); if (kind==='final') textEl.value=''; }catch(e){ status('Send failed. Your text is retained; retry when connected.'); console.warn(e); }
       }
       function log(s){ logEl.textContent = (s + '\n' + logEl.textContent).slice(0,4000); }
 
